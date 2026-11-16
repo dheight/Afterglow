@@ -20,7 +20,7 @@ window.AfterglowPublicWidgets = (() => {
   ];
 
   function render(content, widget, { node, button, api, save, getLayoutWidgets }) {
-    const root = node('div', 'feed-widget');
+    const root = node('div', 'feed-widget' + (widget.type === 'quakes' ? ' quake-feed' : ''));
     const header = node('div', 'feed-toolbar');
     const data = node('div', 'feed-data');
     const status = node('p', 'widget-caption feed-status');
@@ -34,8 +34,9 @@ window.AfterglowPublicWidgets = (() => {
 
     const state = widget.extra ??= {};
     const type = widget.type;
+    if (type === 'quakes') data.hidden = true;
     let latestQuake;
-    const globe = type === 'quakes' ? window.AfterglowQuakeGlobe?.create({ node, button }) : null;
+    const globe = type === 'quakes' ? window.AfterglowQuakeGlobe?.create({ node, button, api }) : null;
     if (globe) root.insertBefore(globe.root, data);
     let generation = 0;
     let busy = false;
@@ -113,18 +114,7 @@ window.AfterglowPublicWidgets = (() => {
         const key = latest && (latest.key || latest.time + ':' + latest.lat + ':' + latest.lon);
         if (latest && key !== latestQuake) {
           latestQuake = key;
-          globe.locate(latest);
-        }
-        for (const event of events) {
-          const info = row(event.title || 'Earthquake', [Number.isFinite(event.magnitude) ? 'M ' + event.magnitude.toFixed(1) : '', date(event.time)].filter(Boolean).join(' · '), event.url);
-          if (globe?.canLocate(event)) {
-            info.classList.add('quake-event-row');
-            const locate = button('Locate on globe', 'quake-globe-locate');
-            locate.setAttribute('aria-label', 'Locate ' + event.title + ' on the globe');
-            locate.addEventListener('click', () => globe.locate(event));
-            info.append(locate);
-          }
-          data.append(info);
+          globe.focus(latest);
         }
       } else if (type === 'githubstatus') {
         const feature = featured(payload.description || 'Status unknown', 'GitHub Status');
