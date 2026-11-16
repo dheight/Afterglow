@@ -5,6 +5,7 @@ const TICK_MS = 200
 const THUMBNAIL = { width: 96, height: 54 }
 const MODES = new Set(['screen', 'aurora', 'pulse', 'chase', 'dusk', 'audio'])
 const lampId = /^[a-f0-9]{12}$/
+const MONSTER_ID = 'monster-neon'
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 const wrapHue = (value) => (value % 360 + 360) % 360
 
@@ -63,7 +64,7 @@ function sceneColor(mode, light, elapsed, bands = [0, 0, 0]) {
     brightness: 22 + 72 * (.5 + .5 * Math.sin(phase * .88)) }
 }
 
-function createLifxRoomEngine({ desktopCapturer, screen, lifx, now = Date.now, schedule = setTimeout, clear = clearTimeout }) {
+function createLifxRoomEngine({ desktopCapturer, screen, lifx, chroma, now = Date.now, schedule = setTimeout, clear = clearTimeout }) {
   let active
   let timer
   let lastError = ''
@@ -75,9 +76,11 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, now = Date.now, s
 
   function stop(roomId) {
     if (!roomId || active?.roomId === roomId) {
+      const previous = active
       clear(timer)
       timer = undefined
       active = undefined
+      if (previous?.monster) void chroma?.stop?.()
     }
     return status()
   }
@@ -96,13 +99,14 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, now = Date.now, s
         stop(session.roomId)
         return
       }
-      const { lights } = await lifx.lights()
+      const lifxFixtures = session.fixtures.filter(({ id }) => id !== MONSTER_ID)
+      const lights = lifxFixtures.length ? (await lifx.lights()).lights : []
       if (active !== session) return
       const powered = new Set(lights.filter((entry) => entry.power).map(({ id }) => id))
-      const eligible = session.fixtures.filter(({ id }) => powered.has(id))
-      session.updating = eligible.length
+      const eligible = lifxFixtures.filter(({ id }) => powered.has(id))
+      session.updating = eligible.length + (session.monster ? 1 : 0)
       let image
-      if (session.mode === 'screen' && eligible.length) {
+      if (session.mode === 'screen' && session.updating) {
         const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: THUMBNAIL })
         const source = sources.find((entry) => entry.display_id === session.displayId)
         if (!source || source.thumbnail?.isEmpty()) throw new Error('The selected display is unavailable for screen sync.')
@@ -131,8 +135,30 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, now = Date.now, s
             .then(() => session.colors.set(fixture.id, next))
         })]
       })
+      if (session.monster) {
+        const neonColors = Array.from({ length: 5 }, (_, index) => {
+          const fixture = { x: (index + .5) / 5, y: .5, z: .5 }
+          const next = image ? sampleZone(image, fixture.x, .5)
+            : sceneColor(session.mode, fixture, elapsed, session.bands)
+          const key = MONSTER_ID + ':' + index
+          const previous = session.colors.get(key)
+          if (next.saturation < 9 && previous) next.hue = previous.hue
+          if (previous) {
+            const offset = ((next.hue - previous.hue + 540) % 360) - 180
+            next.hue = wrapHue(previous.hue + offset * .57)
+            next.saturation = previous.saturation + (next.saturation - previous.saturation) * .55
+            next.brightness = previous.brightness + (next.brightness - previous.brightness) * .57
+          }
+          session.colors.set(key, next)
+          return { ...next, brightness: clamp(next.brightness * session.strength, session.minimum, session.strength * 100) }
+        })
+        commands.push(Promise.resolve().then(() => {
+          if (active !== session) return
+          return chroma.setColors(neonColors)
+        }))
+      }
       const results = await Promise.allSettled(commands)
-      if (active === session) lastError = results.some((item) => item.status === 'rejected') ? 'Some placed lights did not respond.' : ''
+      if (active === session) lastError = results.some((item) => item.status === 'rejected') ? 'Some room lights did not respond. Check the Monster Smart and Chroma apps.' : ''
     } catch (error) {
       if (active === session) {
         lastError = error?.message || 'Room lighting is unavailable.'
@@ -146,8 +172,11 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, now = Date.now, s
       throw new Error('Choose a room lighting effect.')
     }
     if (!Array.isArray(fixtures) || !fixtures.length || fixtures.length > LIMIT || fixtures.some((light) =>
-      !light || typeof light.id !== 'string' || !lampId.test(light.id) || ['x', 'y', 'z'].some((key) => !Number.isFinite(light[key]) || light[key] < 0 || light[key] > 1))) {
-      throw new Error('Place one to sixteen discovered LIFX lights in the room.')
+      !light || typeof light.id !== 'string' || (light.id !== MONSTER_ID && !lampId.test(light.id)) || ['x', 'y', 'z'].some((key) => !Number.isFinite(light[key]) || light[key] < 0 || light[key] > 1))) {
+      throw new Error('Place one to sixteen discovered LIFX lights or the Monster Neon in the room.')
+    }
+    if (fixtures.some(({ id }) => id === MONSTER_ID) && typeof chroma?.setColors !== 'function') {
+      throw new Error('Monster Neon requires the local Chroma integration.')
     }
     if (mode === 'screen' && (!desktopCapturer || !displays().some(({ id }) => id === displayId))) {
       throw new Error('Choose an available display for screen sync.')
@@ -158,7 +187,7 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, now = Date.now, s
     const unique = new Map(fixtures.map(({ id, x, y, z }) => [id, { id, x, y, z }]))
     stop()
     lastError = ''
-    active = { roomId, mode, displayId, fixtures: [...unique.values()], strength, minimum, tempo,
+    active = { roomId, mode, displayId, fixtures: [...unique.values()], monster: unique.has(MONSTER_ID), strength, minimum, tempo,
       started: now(), audioAt: now(), bands: [0, 0, 0], updating: 0, colors: new Map() }
     queue(active)
     return status()
