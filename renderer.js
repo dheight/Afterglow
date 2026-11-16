@@ -209,7 +209,8 @@ function activateLayout(id) {
   for (const card of cards.values()) {
     if (!card.hidden && !card.inert) from.set(card.dataset.widgetType, card.getBoundingClientRect());
   }
-  layout().view = camera.getView();
+  const previousLayout = layout();
+  if (previousLayout) previousLayout.view = camera.getView();
   state.active = id;
   camera.setView(layout().view, false);
   save();
