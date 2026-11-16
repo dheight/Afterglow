@@ -34,6 +34,7 @@ let layoutAction = 'add';
 let shortcut = 'Shift+Tab';
 let backdropKey = '';
 let pointerPosition;
+let cameraSaveTimer;
 const camera = window.createAfterglowCanvas(workspace, scene, $('canvas-reset'), () => {
   if (!gesture) return;
   if (gesture.mode !== 'tab') {
@@ -42,7 +43,7 @@ const camera = window.createAfterglowCanvas(workspace, scene, $('canvas-reset'),
   }
   gesture.changed = false;
   finishGesture();
-});
+}, persistCamera);
 
 function createWidget(type, index) {
   const definition = registry[type];
@@ -66,6 +67,14 @@ function defaultState() {
   };
 }
 
+function savedView(view) {
+  return {
+    x: Number.isFinite(view?.x) ? view.x : 0,
+    y: Number.isFinite(view?.y) ? view.y : 0,
+    scale: Number.isFinite(view?.scale) ? clamp(view.scale, .015625, 64) : 1,
+  };
+}
+
 function load() {
   const defaults = defaultState();
   try {
@@ -77,6 +86,7 @@ function load() {
         id: layout.id,
         name: layout.name,
         groups: layout.groups,
+        view: savedView(layout.view),
         widgets: layout.widgets.filter((widget) => Object.hasOwn(registry, widget.type) && typeof widget.id === 'string')
           .map((widget) => ({ ...createWidget(widget.type, 0), ...widget })),
       }));
@@ -103,6 +113,16 @@ function save() {
   }
 }
 
+function persistCamera() {
+  const current = layout();
+  if (!current) return;
+  current.view = camera.getView();
+  clearTimeout(cameraSaveTimer);
+  cameraSaveTimer = setTimeout(save, 180);
+}
+
+camera.setView(layout().view, false);
+
 function report(message) { $('status').textContent = message; }
 
 function friendlyError(error, fallback) {
@@ -111,6 +131,37 @@ function friendlyError(error, fallback) {
   return detail && !/^fetch failed$/iu.test(detail) ? detail : fallback;
 }
 function layout() { return state.layouts.find((entry) => entry.id === state.active); }
+
+workspace.addEventListener('afterglow-canvas-shortcut', (event) => {
+  const { action, widgetId } = event.detail || {};
+  if (action === 'reset-canvas') {
+    camera.resetView();
+    return;
+  }
+  if (action === 'reset-widget') {
+    const widget = layout().widgets.find((entry) => entry.id === widgetId);
+    if (!widget) return;
+    widget.zoom = 1;
+    const card = cards.get(widget.id);
+    if (card) syncZoom(card, widget);
+    save();
+    return;
+  }
+  if (action === 'fit-widget') {
+    const widget = layout().widgets.find((entry) => entry.id === widgetId);
+    if (widget) camera.fitBounds(geometry(widget));
+    return;
+  }
+  if (action === 'fit-layout') {
+    const widgets = visibleWidgets(layout()).map(geometry);
+    if (!widgets.length) return;
+    const left = Math.min(...widgets.map(({ x }) => x));
+    const top = Math.min(...widgets.map(({ y }) => y));
+    const right = Math.max(...widgets.map(({ x, width }) => x + width));
+    const bottom = Math.max(...widgets.map(({ y, height }) => y + height));
+    camera.fitBounds({ x: left, y: top, width: right - left, height: bottom - top });
+  }
+});
 
 function triggerEffect(type, event, previousTheme, card) {
   effects?.trigger?.(state.theme, type, {
@@ -158,7 +209,9 @@ function activateLayout(id) {
   for (const card of cards.values()) {
     if (!card.hidden && !card.inert) from.set(card.dataset.widgetType, card.getBoundingClientRect());
   }
+  layout().view = camera.getView();
   state.active = id;
+  camera.setView(layout().view, false);
   save();
   drawLayouts();
   drawWidgets(from);
