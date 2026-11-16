@@ -194,6 +194,20 @@
 .widget-content:has(.air-map) > .air-traffic,
 .widget-content:has(.quake-globe) > .quake-globe,
 .widget-content:has(.quake-globe) > .feed-widget {
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  min-height:0;
+  width:100%;
+}
+.widget-content:has(.quake-globe) > .feed-widget > .feed-data {
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  min-height:0;
+  width:100%;
+}
+.widget-content:has(.quake-globe) .quake-globe-view {
   flex:1 1 auto;
   min-height:0;
 }
