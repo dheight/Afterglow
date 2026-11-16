@@ -65,7 +65,7 @@ Open **Settings → Connections** to change service ports or enter credentials. 
 
 - Synthwave has three alternating neon ripple patterns with color shifts and reflected arcs at widget edges. The waves are clipped to the background.
 - LIFX Lights reflows into columns as the widget widens. Drag on the color wheel to set hue and saturation. Arrow keys change hue and Shift + arrows change saturation.
-- LIFX Room lets you position lamps in 3D and run spatial effects, a local audio-file visualizer, or display-based color sync. Choose a mode and start it explicitly. Screen pixels are sampled locally about five times per second. Set independent minimum and maximum brightness limits for effects.
+- LIFX Room lets you position lamps in 3D and run spatial effects, a local audio-file visualizer, or display-based color sync. Choose a mode and start it explicitly. Screen pixels are sampled locally on a 200 ms update interval, subject to device response time. Set independent minimum and maximum brightness limits for effects.
 - Network attempts local reverse-DNS names and highlights newly observed devices. Some devices supply no name.
 - Z-Wave requires a compatible Z-Wave JS server and a paired controller. Enter its address under Connections.
 - Earthquakes has a draggable world globe. Weather has a regional map with model wind, temperature, and precipitation layers. RSS Reader offers technology, gaming, and world-news presets.
