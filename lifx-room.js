@@ -43,6 +43,7 @@ window.AfterglowLifxRoom = (() => {
     let selected = '';
     let rotation = Math.PI * .18;
     let tilt = .72;
+    let floorZoom = clamp(Number(state.floorZoom) || 1.35, 1, 3);
     let drag;
     let audioFile;
     let audioRun;
@@ -158,7 +159,21 @@ window.AfterglowLifxRoom = (() => {
     const monsterHelp = node('p', 'widget-caption', 'Monster Neon control uses Monster Smart Desktop with Razer Chroma enabled. Sign in to Monster Smart Desktop and keep it and Razer Synapse running while the effect is active.');
     const resetView = action('Reset view', () => { rotation = Math.PI * .18; tilt = .72; paint(); });
     const mapTools = node('div', 'lifx-room-toolbar');
-    mapTools.append(node('span', 'widget-caption', 'Front of room ↔ display'), resetView);
+    const floorZoomReadout = node('output', '', Math.round(floorZoom * 100) + '%');
+    const adjustFloorZoom = (change) => {
+      floorZoom = clamp(Math.round((floorZoom + change) * 10) / 10, 1, 3);
+      state.floorZoom = floorZoom;
+      floorZoomReadout.textContent = Math.round(floorZoom * 100) + '%';
+      save();
+      paint();
+    };
+    mapTools.append(
+      node('span', 'widget-caption', 'Front of room ↔ display'),
+      action('−', () => adjustFloorZoom(-.1)),
+      floorZoomReadout,
+      action('+', () => adjustFloorZoom(.1)),
+      action('Reset view', () => { rotation = Math.PI * .18; tilt = .72; floorZoom = 1.35; state.floorZoom = floorZoom; floorZoomReadout.textContent = '135%'; save(); paint(); }),
+    );
     const dimensionEditor = node('details', 'lifx-room-dimensions');
     dimensionEditor.append(node('summary', '', 'Room dimensions'));
     const dimensionForm = node('div', 'lifx-room-dimension-grid');
@@ -210,7 +225,7 @@ window.AfterglowLifxRoom = (() => {
       const styles = getComputedStyle(canvas);
       const accent = styles.getPropertyValue('--accent').trim() || '#80fdf5';
       const max = Math.max(dimensions.x, dimensions.y, dimensions.z);
-      const zoom = Math.min(w * .64, h * .61) / max;
+      const zoom = Math.min(w * .64, h * .61) / max * floorZoom;
       function p(x, y, z) {
         const dx = (x - .5) * dimensions.x;
         const dy = (y - .5) * dimensions.y;
