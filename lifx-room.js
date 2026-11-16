@@ -4,6 +4,7 @@ window.AfterglowLifxRoom = (() => {
   const registry = { 'lifx-room': { title: 'LIFX Room Studio', icon: '◈', caption: 'Place lights in 3D and run spatial effects', width: 560, height: 560, category: 'Smart home' } };
   const modes = { aurora: 'Aurora', pulse: 'Spatial pulse', chase: 'Neon chase', dusk: 'Warm dusk', screen: 'Screen sync', audio: 'Audio-file visualizer' };
   const clamp = (x, lower, upper) => Math.min(upper, Math.max(lower, x));
+  const MONSTER_ID = 'monster-neon';
 
   // Approximate plan traced from the supplied perspective illustration.
   // Coordinates use the same normalized floor space as the light fixtures.
@@ -154,6 +155,7 @@ window.AfterglowLifxRoom = (() => {
     const startBtn = action('Start effect', () => void start());
     const stopBtn = action('Stop', () => void stop());
     const discoverBtn = action('Find lights', () => void discover(true));
+    const monsterHelp = node('p', 'widget-caption', 'Monster Neon control uses Monster Smart Desktop with Razer Chroma enabled. Sign in to Monster Smart Desktop and keep it and Razer Synapse running while the effect is active.');
     const resetView = action('Reset view', () => { rotation = Math.PI * .18; tilt = .72; paint(); });
     const mapTools = node('div', 'lifx-room-toolbar');
     mapTools.append(node('span', 'widget-caption', 'Front of room ↔ display'), resetView);
@@ -180,7 +182,7 @@ window.AfterglowLifxRoom = (() => {
     }
     dimensionEditor.append(dimensionForm);
     bar.append(mode, tempo, startBtn, stopBtn);
-    room.append(status, plan, canvas, mapTools, viewSizeLabel, dimensionEditor, discoverBtn, points, axes, bar, display, audio, intensityLabel, minimumLabel);
+    room.append(status, plan, canvas, mapTools, viewSizeLabel, dimensionEditor, discoverBtn, monsterHelp, points, axes, bar, display, audio, intensityLabel, minimumLabel);
 
     function line(ctx, a, b) {
       ctx.beginPath();
@@ -276,9 +278,22 @@ window.AfterglowLifxRoom = (() => {
       ctx.strokeStyle = '#f95bb3';
       ctx.lineWidth = 2;
       line(ctx, p(.2,0,.27), p(.8,0,.27));
-      const position = ([id, place]) => ({ id, place, bulb: bulbs.find((bulb) => bulb.id === id), pixel: p(place.x, place.y, place.z) });
+      const position = ([id, place]) => ({ id, place, bulb: id === MONSTER_ID ? { label: 'Monster Neon' } : bulbs.find((bulb) => bulb.id === id), pixel: p(place.x, place.y, place.z) });
       for (const { id, place, bulb, pixel: [x,y] } of Object.entries(fixtures).map(position).sort((a,b) => a.pixel[1] - b.pixel[1])) {
-        const color = bulb ? `hsl(${bulb.hue || 0} ${bulb.saturation || 0}% ${bulb.power ? 66 : 42}%)` : accent;
+        const color = id === MONSTER_ID ? '#ff63d8' : bulb ? `hsl(${bulb.hue || 0} ${bulb.saturation || 0}% ${bulb.power ? 66 : 42}%)` : accent;
+        if (id === MONSTER_ID) {
+          const half = (place.length || 3.66) / (2 * dimensions.x);
+          const start = p(clamp(place.x - half, 0, 1), place.y, place.z);
+          const end = p(clamp(place.x + half, 0, 1), place.y, place.z);
+          ctx.globalAlpha = .9;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 5;
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 12;
+          line(ctx, start, end);
+          ctx.shadowBlur = 0;
+          ctx.globalAlpha = 1;
+        }
         ctx.globalAlpha = .48;
         ctx.strokeStyle = color;
         ctx.lineWidth = 1;
@@ -382,6 +397,15 @@ window.AfterglowLifxRoom = (() => {
         });
         add.disabled = running || Object.keys(fixtures).length >= 16;
         points.append(add);
+      }
+      if (!Object.hasOwn(fixtures, MONSTER_ID)) {
+        const addMonster = action('Place Monster Neon · hallway', () => {
+          fixtures[MONSTER_ID] = { label: 'Monster Neon · hallway', x: .57, y: .58, z: .68, length: 3.66 };
+          selected = MONSTER_ID;
+          save(); renderFixtures(); renderAxes(); paint();
+        });
+        addMonster.disabled = running || Object.keys(fixtures).length >= 16;
+        points.append(addMonster);
       }
       updateControls();
     }
