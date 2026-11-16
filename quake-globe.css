@@ -55,3 +55,82 @@
   justify-self: start;
 }
 .feed-widget:has(.quake-globe) { container-type: inline-size; }
+
+/* Earthquakes use the map as the canvas; event details and controls stay over the map. */
+.quake-feed {
+  position:relative;
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  min-height:0;
+  gap:0;
+}
+.quake-feed > .feed-toolbar {
+  position:absolute;
+  inset:6px 6px auto auto;
+  z-index:4;
+  max-width:calc(100% - 12px);
+  padding:3px;
+  border:1px solid #5a4254;
+  border-radius:5px;
+  background:#101218d9;
+}
+.quake-feed > .feed-toolbar .feed-source { display:none; }
+.quake-feed > .feed-status {
+  position:absolute;
+  z-index:4;
+  left:7px;
+  top:7px;
+  max-width:60%;
+  padding:3px 5px;
+  border-radius:4px;
+  background:#101218d9;
+  pointer-events:none;
+}
+.quake-feed > .feed-data { display:none; }
+.quake-feed .quake-globe {
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  min-height:0;
+  height:100%;
+}
+.quake-globe-view {
+  flex:1 1 auto;
+  min-height:0;
+}
+.quake-globe-canvas {
+  height:100%;
+  min-height:0;
+}
+.quake-globe-controls {
+  position:absolute;
+  z-index:3;
+  inset:auto auto 6px 6px;
+  padding:3px;
+  border:1px solid #5a4254;
+  border-radius:5px;
+  background:#101218d9;
+}
+.quake-globe-readout {
+  position:absolute;
+  z-index:3;
+  right:6px;
+  bottom:6px;
+  display:grid;
+  gap:4px;
+  width:min(330px,calc(100% - 16px));
+  padding:8px 9px;
+  border:1px solid #e5b152;
+  border-radius:5px 13px 5px 5px;
+  background:#101218ed;
+  color:#e7e8ec;
+  box-shadow:0 8px 28px #0009,0 0 18px #e5b15236;
+  font-size:11px;
+  pointer-events:auto;
+}
+.quake-globe-readout[hidden] { display:none; }
+.quake-detail-top { display:flex; align-items:start; justify-content:space-between; gap:8px; }
+.quake-detail-top strong { color:#ffd16c; line-height:1.35; }
+.quake-detail-close { flex:none; padding:0 5px; }
+.quake-detail-link { justify-self:start; padding:3px 6px; }
