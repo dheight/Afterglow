@@ -103,3 +103,20 @@ Only the listed owner edits a file while work is active. QA sends bugs to the co
 | T29 | Room | LIFX 3D placement, selected-display sync, audio-file visualizer and spatial effects | Implemented |
 | T30 | Crypto | Top movers and clickable price charts | Implemented and browser-tested |
 | T31 | Coordinator | RSS presets, regional Weather Map and copy to layout | Implemented |
+
+
+## Follow-up changes after the 1.4.0 source refresh
+
+| ID | Request | Status |
+| --- | --- | --- |
+| T32 | Raise LIFX Room sampling from 520 ms to 200 ms and add a persisted minimum brightness alongside the existing maximum | Implemented in source. Runtime and device validation pending |
+| T33 | Save zoom and pan independently per layout. Add Ctrl+middle-click reset, Ctrl+left-click widget fit, and Ctrl+right-click layout fit | Implemented in source. Browser verification pending |
+| T34 | Keep the regional Weather Map's geographic projection proportional as its widget is resized | Implemented in source. Visual verification pending |
+| T35 | Correct the LIFX apartment model proportions and make its room-view canvas independently resizable | Approximate 2:1 apartment proportions and a saved room-view size control implemented. Floorplan geometry still needs visual review |
+| T36 | Make theme effects react to widget frames and move between widgets, including Dracula bats and Forest animals | Existing effects have theme-specific motifs and widget clipping. Cross-widget interactions still need implementation and review |
+| T37 | Give each RSS feed its own widget and show feed images. Add artwork to Radarr, Sonarr, Lidarr, and NZBGet cards | Outstanding |
+| T38 | Add a Reddit media slideshow for subreddit or user posts, with available signed-in age-restricted access | Outstanding |
+| T39 | Pop widgets into their own always-on-top windows that minimize normally and return to the overlay when closed | Outstanding |
+| T40 | Review outstanding data feeds, including freight rail activity near Boardman, and add sources where usable live data exists | Outstanding |
+
+The latest source edits are committed directly on `main`. This session has no local build or test runner, so the edits above are not yet runtime-verified. The Windows build remains unchanged.
