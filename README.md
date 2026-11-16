@@ -86,3 +86,13 @@ Background effects now randomly select a scene from the active theme and prevent
 
 
 **File Browser (1.4.0)** browses a folder chosen through the Windows file picker. Select a folder or file, then use Enter, double-click, or the open buttons. Text, images, and supported audio/video formats can open in the widget. Other formats open in the default Windows app. Visible listings and file previews check for changes every second. Choose a folder again after an app restart.
+
+
+## Source changes in progress · 16 November 2026
+
+- Earthquakes now use the map as the widget surface. Click an event marker for its magnitude, location, depth, time, coordinates, and USGS details; the event list below the map has been removed. The globe centers on the latest feed event.
+- LIFX Room Studio keeps room configuration per layout after closing and re-adding the widget. The apartment view has zoom controls and remembers its zoom.
+- Screen sync samples at 160 ms, staggers commands across the participating lights, and caches powered-light discovery to reduce repeated network work.
+- Ctrl + left click on a widget titlebar fits that widget. Ctrl + right click fits the layout. The earthquake globe and titlebar behavior still need testing in the Windows app.
+
+These are source-only changes committed to `main`. No Windows build was produced. Windows runtime behavior and screen-sync smoothness remain to be checked on the target PC.
