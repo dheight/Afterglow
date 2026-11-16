@@ -1,7 +1,7 @@
 'use strict'
 
 const LIMIT = 16
-const TICK_MS = 200
+const TICK_MS = 100
 const THUMBNAIL = { width: 96, height: 54 }
 const MODES = new Set(['screen', 'aurora', 'pulse', 'chase', 'dusk', 'audio'])
 const lampId = /^[a-f0-9]{12}$/
@@ -122,9 +122,9 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, chroma, now = Dat
         if (next.saturation < 9 && previous) next.hue = previous.hue
         if (previous) {
           const offset = ((next.hue - previous.hue + 540) % 360) - 180
-          next.hue = wrapHue(previous.hue + offset * .57)
-          next.saturation = previous.saturation + (next.saturation - previous.saturation) * .55
-          next.brightness = previous.brightness + (next.brightness - previous.brightness) * .57
+          next.hue = wrapHue(previous.hue + offset * .8)
+          next.saturation = previous.saturation + (next.saturation - previous.saturation) * .8
+          next.brightness = previous.brightness + (next.brightness - previous.brightness) * .8
           if (Math.abs(offset) < 3 && Math.abs(previous.saturation - next.saturation) < 2 &&
               Math.abs(previous.brightness - next.brightness) < 2) return []
         }
