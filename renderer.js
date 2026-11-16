@@ -1,0 +1,1088 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const api = window.overlayAPI;
+const extras = window.AfterglowExtras;
+const groups = window.AfterglowGroups;
+const effects = window.AfterglowEffects;
+const storageKey = 'glass-overlay.v1';
+const workspace = $('workspace');
+const scene = $('canvas-scene');
+const themes = {
+  nord: 'Nord', dracula: 'Dracula', cyberpunk: 'Cyberpunk', everforest: 'Everforest',
+  aqua: 'Aqua', synthwave: 'Synthwave', forest: 'Forest', mountain: 'Mountain',
+  desert: 'Desert', cyber: 'Cyber', music: 'Music', holiday: 'Holiday',
+};
+const registry = {
+  weather: { title: 'Weather', icon: '☀', caption: 'Local conditions and daylight', width: 300, height: 372 },
+  clock: { title: 'Clock', icon: '◷', caption: 'Local time and date', width: 290, height: 167 },
+  notes: { title: 'Notes', icon: '▤', caption: 'Save a note on this layout', width: 290, height: 200 },
+  news: { title: 'Hacker News', icon: '≡', caption: 'Top community stories', width: 320, height: 290 },
+  crypto: { title: 'Crypto prices', icon: '◇', caption: 'USD prices and 24-hour change', width: 300, height: 235 },
+  ...extras?.registry,
+};
+const boardman = { name: 'Boardman, OR', latitude: 45.8399, longitude: -119.7006 };
+const cards = new Map();
+const uid = () => crypto.randomUUID();
+const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
+const titleHeight = 40;
+const revealDelay = 5000;
+const refreshInterval = 5 * 60 * 1000;
+let gesture;
+let layer = 10;
+let layoutAction = 'add';
+let shortcut = 'Shift+Tab';
+let backdropKey = '';
+let pointerPosition;
+const camera = window.createAfterglowCanvas(workspace, scene, $('canvas-reset'), () => {
+  if (!gesture) return;
+  if (gesture.mode !== 'tab') {
+    Object.assign(gesture.widget, gesture.saved);
+    applyGeometry(gesture.card, gesture.widget);
+  }
+  gesture.changed = false;
+  finishGesture();
+});
+
+function createWidget(type, index) {
+  const definition = registry[type];
+  return {
+    id: uid(), type, x: 24 + index * 30, y: 24 + index * 28,
+    width: definition.width, height: definition.height,
+    titleHidden: false, locked: false, minimized: false, zoom: 1, note: '', location: { ...boardman },
+  };
+}
+
+function defaultState() {
+  const initial = { id: 'default', name: 'Main', widgets: ['weather', 'clock', 'notes'].map(createWidget) };
+  initial.widgets[1].x = 342;
+  initial.widgets[1].y = 24;
+  initial.widgets[2].x = 342;
+  initial.widgets[2].y = 207;
+  return {
+    layouts: [initial], active: initial.id, theme: 'nord',
+    background: { type: 'theme', color: '#111825', opacity: 72, media: null },
+    widgetAppearance: { padding: 6, glow: 15, material: 'tinted' },
+  };
+}
+
+function load() {
+  const defaults = defaultState();
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (!Array.isArray(saved?.layouts) || saved.layouts.length === 0) return defaults;
+    const layouts = saved.layouts
+      .filter((layout) => typeof layout.id === 'string' && typeof layout.name === 'string' && Array.isArray(layout.widgets))
+      .map((layout) => ({
+        id: layout.id,
+        name: layout.name,
+        groups: layout.groups,
+        widgets: layout.widgets.filter((widget) => Object.hasOwn(registry, widget.type) && typeof widget.id === 'string')
+          .map((widget) => ({ ...createWidget(widget.type, 0), ...widget })),
+      }));
+    if (layouts.length === 0) return defaults;
+    return {
+      layouts,
+      active: layouts.some((layout) => layout.id === saved.active) ? saved.active : layouts[0].id,
+      theme: Object.hasOwn(themes, saved.theme) ? saved.theme : 'nord',
+      background: { ...defaults.background, ...saved.background },
+      widgetAppearance: { ...defaults.widgetAppearance, ...saved.widgetAppearance },
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+const state = load();
+
+function save() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+  } catch {
+    report('Changes could not be saved.');
+  }
+}
+
+function report(message) { $('status').textContent = message; }
+
+function friendlyError(error, fallback) {
+  const message = typeof error?.message === 'string' ? error.message : '';
+  const detail = message.replace(/^Error invoking remote method .*?:\s*/u, '').replace(/^(?:TypeError|Error):\s*/u, '').trim();
+  return detail && !/^fetch failed$/iu.test(detail) ? detail : fallback;
+}
+function layout() { return state.layouts.find((entry) => entry.id === state.active); }
+
+function triggerEffect(type, event, previousTheme) {
+  effects?.trigger?.(state.theme, type, {
+    x: event?.clientX, y: event?.clientY, previousTheme,
+    backdrop: $('backdrop'), workspace,
+  });
+}
+
+function node(tag, className, value) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (value != null) element.textContent = value;
+  return element;
+}
+function button(value, className) {
+  const element = node('button', className, value);
+  element.type = 'button';
+  return element;
+}
+function labelButton(element, value) {
+  element.title = value;
+  element.setAttribute('aria-label', value);
+}
+
+function drawLayouts() {
+  const tabs = $('layout-tabs');
+  tabs.replaceChildren();
+  for (const entry of state.layouts) {
+    const tab = button(entry.name);
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', 'workspace');
+    tab.setAttribute('aria-selected', String(entry.id === state.active));
+    tab.addEventListener('click', () => activateLayout(entry.id));
+    tabs.append(tab);
+  }
+  $('layout-remove').disabled = state.layouts.length === 1;
+  const activeTab = tabs.querySelector('[aria-selected=true]');
+  activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function activateLayout(id) {
+  if (id === state.active) return;
+  finishGesture();
+  const from = new Map();
+  for (const card of cards.values()) {
+    if (!card.hidden && !card.inert) from.set(card.dataset.widgetType, card.getBoundingClientRect());
+  }
+  state.active = id;
+  save();
+  drawLayouts();
+  drawWidgets(from);
+  report(`${layout().name} layout`);
+}
+
+function openLayoutDialog(action) {
+  layoutAction = action;
+  const adding = action === 'add';
+  $('layout-dialog-title').textContent = adding ? 'New layout' : 'Delete layout';
+  $('layout-name-field').hidden = !adding;
+  $('layout-name').required = adding;
+  $('layout-name').value = '';
+  $('layout-confirm-text').hidden = adding;
+  $('layout-confirm-text').textContent = `Delete “${layout().name}” and its widget settings?`;
+  $('layout-submit').textContent = adding ? 'Create layout' : 'Delete layout';
+  $('layout-dialog').showModal();
+  if (adding) $('layout-name').focus();
+}
+
+function submitLayout(event) {
+  event.preventDefault();
+  if (layoutAction === 'add') {
+    const name = $('layout-name').value.trim();
+    if (!name) return;
+    const entry = { id: uid(), name, widgets: [] };
+    state.layouts.push(entry);
+    activateLayout(entry.id);
+  } else if (state.layouts.length > 1) {
+    const index = state.layouts.findIndex((entry) => entry.id === state.active);
+    state.layouts.splice(index, 1);
+    activateLayout(state.layouts[Math.max(0, index - 1)].id);
+  }
+  $('layout-dialog').close();
+}
+
+function toggleMenu(force) {
+  const open = force ?? $('widget-menu').hidden;
+  $('widget-menu').hidden = !open;
+  $('widget-add').setAttribute('aria-expanded', String(open));
+  if (open) drawWidgetMenu();
+}
+
+function drawWidgetMenu() {
+  $('widget-options').replaceChildren();
+  for (const [type, definition] of Object.entries(registry)) {
+    if (definition.legacy) continue;
+    const option = button('');
+    option.dataset.addWidget = type;
+    option.disabled = layout().widgets.some((widget) => widget.type === type);
+    option.append(node('span', '', definition.icon), node('strong', '', definition.title), node('small', '', option.disabled ? 'Already on this layout' : definition.caption));
+    option.addEventListener('click', (event) => addWidget(type, event));
+    $('widget-options').append(option);
+  }
+}
+
+function addWidget(type, event) {
+  const widgets = layout().widgets;
+  if (widgets.some((widget) => widget.type === type)) return;
+  const widget = createWidget(type, widgets.length);
+  const viewport = workspace.getBoundingClientRect();
+  const left = camera.toWorld(viewport.left + 24, viewport.top + 24);
+  const right = camera.toWorld(viewport.right - 24, viewport.bottom - 24);
+  const visible = visibleWidgets(layout()).map(geometry);
+  const gap = 16;
+  const xs = [left.x, ...visible.map((card) => card.x + card.width + gap)].sort((a, b) => a - b);
+  const ys = [left.y, ...visible.map((card) => card.y + card.height + gap)].sort((a, b) => a - b);
+  const fits = (x, y) => x >= left.x && y >= left.y && x + widget.width <= right.x && y + widget.height <= right.y &&
+    visible.every((card) => x + widget.width + gap <= card.x || x >= card.x + card.width + gap ||
+      y + widget.height + gap <= card.y || y >= card.y + card.height + gap);
+  const y = ys.find((top) => xs.some((x) => fits(x, top)));
+  const stagger = (widgets.length % 7) * 12 / camera.scale;
+  widget.x = y === undefined ? left.x + stagger : xs.find((x) => fits(x, y));
+  widget.y = y ?? left.y + stagger;
+  widgets.push(widget);
+  save();
+  toggleMenu(false);
+  drawWidgets();
+  triggerEffect('open', event);
+  report(`${registry[type].title} added`);
+}
+
+function geometry(widget) {
+  return {
+    x: widget.x, y: widget.y,
+    width: Math.max(172, widget.width),
+    height: widget.minimized ? titleHeight : Math.max(116, widget.height),
+  };
+}
+
+function applyGeometry(card, widget) {
+  const { x, y, width, height } = geometry(widget);
+  card.style.left = `${x}px`;
+  card.style.top = `${y}px`;
+  card.style.width = `${width}px`;
+  card.style.height = `${height}px`;
+}
+
+function clearPeek(card) {
+  clearTimeout(card.peekTimer);
+  card.peekTimer = undefined;
+  card.classList.remove('title-peek');
+}
+
+function overTitleArea(card, point) {
+  if (!point || card.inert || document.hidden || camera.panning) return false;
+  const bounds = card.getBoundingClientRect();
+  const { x, y } = point;
+  if (x < bounds.left || x >= bounds.right || y < bounds.top || y >= Math.min(bounds.bottom, bounds.top + titleHeight * camera.scale)) return false;
+  return document.elementsFromPoint(x, y).find((element) => element.matches('.widget')) === card;
+}
+
+function armPeek(card, widget) {
+  if (!widget.titleHidden || widget.minimized || gesture || card.peekTimer || card.classList.contains('title-peek') ||
+    card.revealBlocked || !overTitleArea(card, pointerPosition)) return;
+  card.peekTimer = setTimeout(() => {
+    card.peekTimer = undefined;
+    if (widget.titleHidden && !gesture && overTitleArea(card, pointerPosition)) {
+      card.classList.add('title-peek');
+      triggerEffect('hover', { clientX: pointerPosition.x, clientY: pointerPosition.y });
+    }
+  }, revealDelay);
+}
+
+function syncZoom(card, widget) {
+  card.querySelector('.widget-content').style.setProperty('--widget-zoom', String(widget.zoom));
+  const reset = card.querySelector('[data-widget-action="reset-zoom"]');
+  reset.textContent = `${Math.round(widget.zoom * 100)}%`;
+  reset.hidden = widget.zoom === 1;
+  labelButton(reset, 'Reset widget zoom');
+}
+
+function syncWidget(card, widget) {
+  card.classList.toggle('locked', widget.locked);
+  card.classList.toggle('minimized', widget.minimized);
+  card.classList.toggle('title-hidden', widget.titleHidden && !widget.minimized);
+  if (!widget.titleHidden || widget.minimized) clearPeek(card);
+  const hide = card.querySelector('[data-widget-action="hide-title"]');
+  hide.textContent = widget.titleHidden ? '◉' : '◌';
+  hide.disabled = widget.minimized;
+  hide.setAttribute('aria-pressed', String(widget.titleHidden));
+  labelButton(hide, widget.titleHidden ? 'Keep title bar visible' : 'Hide title bar');
+  const lock = card.querySelector('[data-widget-action="lock"]');
+  lock.textContent = widget.locked ? '🔒︎' : '🔓︎';
+  lock.setAttribute('aria-pressed', String(widget.locked));
+  labelButton(lock, widget.locked ? 'Unlock widget' : 'Lock widget');
+  const minimize = card.querySelector('[data-widget-action="minimize"]');
+  minimize.textContent = widget.minimized ? '□' : '−';
+  labelButton(minimize, widget.minimized ? 'Restore widget' : 'Minimize widget');
+  syncZoom(card, widget);
+  applyGeometry(card, widget);
+}
+
+function widgetAction(action, card, widget, event) {
+  if (action === 'hide-title') {
+    widget.titleHidden = !widget.titleHidden;
+    clearPeek(card);
+  }
+  if (action === 'lock') {
+    const locked = !widget.locked;
+    for (const member of groups?.items(layout(), widget) ?? [widget]) member.locked = locked;
+  }
+  if (action === 'minimize') widget.minimized = !widget.minimized;
+  if (action === 'reset-zoom') widget.zoom = 1;
+  if (action === 'close') {
+    groups?.remove(layout(), widget);
+    layout().widgets = layout().widgets.filter((entry) => entry.id !== widget.id);
+    drawWidgets();
+    triggerEffect('close', event);
+    report(`${registry[widget.type].title} closed`);
+  } else {
+    syncWidget(card, widget);
+    if (action === 'hide-title' && widget.titleHidden && event.detail) {
+      pointerPosition = { x: event.clientX, y: event.clientY };
+      armPeek(card, widget);
+    }
+    if (!widget.minimized) refreshVisibleFeeds();
+  }
+  save();
+}
+
+function createCard(widget) {
+  const definition = registry[widget.type];
+  const card = node('article', 'widget entering');
+  card.dataset.widgetId = widget.id;
+  card.dataset.widgetType = widget.type;
+  card.setAttribute('aria-label', definition.title);
+  const titlebar = node('header', 'widget-titlebar');
+  const title = node('div', 'title');
+  const icon = node('span', '', definition.icon);
+  icon.setAttribute('aria-hidden', 'true');
+  title.append(icon, node('span', '', definition.title));
+  const controls = node('div', 'widget-controls');
+  for (const [action, symbol] of [['reset-zoom', '100%'], ['hide-title', '◌'], ['lock', '🔓︎'], ['minimize', '−'], ['close', '×']]) {
+    const control = button(symbol, 'icon-button');
+    control.dataset.widgetAction = action;
+    if (action === 'close') labelButton(control, 'Close widget');
+    control.addEventListener('click', (event) => widgetAction(action, card, widget, event));
+    controls.append(control);
+  }
+  const groupGrip = node('span', 'group-grip', '⠿');
+  groupGrip.title = 'Move widget group';
+  groupGrip.setAttribute('aria-hidden', 'true');
+  groupGrip.hidden = true;
+  const tabs = node('div', 'widget-tabs');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', 'Grouped widgets');
+  tabs.hidden = true;
+  titlebar.append(title, groupGrip, tabs, controls);
+  tabs.addEventListener('lostpointercapture', finishGesture);
+  const reveal = node('div', 'title-reveal');
+  reveal.setAttribute('aria-hidden', 'true');
+  const content = node('div', 'widget-content');
+  const grip = node('div', 'resize-grip');
+  grip.setAttribute('aria-hidden', 'true');
+  card.append(content, reveal, grip);
+  card.prepend(titlebar);
+  card.addEventListener('pointerdown', () => bringForward(card));
+  content.addEventListener('wheel', (event) => {
+    if (!event.ctrlKey || event.deltaY === 0) return;
+    event.preventDefault();
+    widget.zoom = clamp(Math.round((widget.zoom + (event.deltaY < 0 ? .1 : -.1)) * 10) / 10, .5, 2);
+    syncZoom(card, widget);
+    save();
+  }, { passive: false });
+  card.addEventListener('pointerenter', (event) => {
+    if (!gesture && !camera.panning && event.pointerType !== 'touch') triggerEffect('hover', event);
+  });
+  titlebar.addEventListener('pointerdown', (event) => {
+    if (!event.target.closest('button')) startGesture(event, card, widget, 'drag');
+  });
+  grip.addEventListener('pointerdown', (event) => startGesture(event, card, widget, 'resize'));
+  for (const handle of [titlebar, grip]) handle.addEventListener('lostpointercapture', finishGesture);
+  renderContent(content, widget);
+  syncWidget(card, widget);
+  return card;
+}
+
+function bringForward(card) {
+  if (layer >= 9000) {
+    const ordered = [...cards.values()].sort((a, b) => Number(a.style.zIndex) - Number(b.style.zIndex));
+    layer = 10;
+    ordered.forEach((entry) => { entry.style.zIndex = String(++layer); });
+  }
+  card.style.zIndex = String(++layer);
+}
+
+function visibleWidgets(current = layout()) {
+  return current.widgets.filter((widget) => !groups || groups.active(current, widget) === widget);
+}
+
+function drawGroupTabs(card, widget, current) {
+  const title = card.querySelector('.title');
+  const tabs = card.querySelector('.widget-tabs');
+  const members = groups?.items(current, widget) ?? [widget];
+  title.hidden = members.length > 1;
+  card.querySelector('.group-grip').hidden = members.length < 2;
+  tabs.hidden = members.length < 2;
+  const signature = members.map((member) => member.id).join('|');
+  if (tabs.memberIds === signature) return;
+  tabs.memberIds = signature;
+  tabs.replaceChildren();
+  if (members.length < 2) return;
+  for (const member of members) {
+    const definition = registry[member.type];
+    const tab = button(definition.title, 'widget-tab');
+    tab.dataset.tabWidgetId = member.id;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', String(widget === member));
+    labelButton(tab, definition.title);
+    tab.addEventListener('pointerdown', (event) => startGesture(event, card, member, 'tab', widget));
+    tab.addEventListener('click', () => {
+      if (member === widget) return;
+      groups.activate(current, member);
+      drawWidgets();
+      cards.get(member.id)?.querySelector('[aria-selected="true"]')?.focus();
+      save();
+    });
+    tabs.append(tab);
+  }
+}
+
+function animateFrom(card, previous) {
+  const current = card.getBoundingClientRect();
+  if (!current.width || !current.height || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const dx = (previous.left - current.left) / camera.scale;
+  const dy = (previous.top - current.top) / camera.scale;
+  const sx = previous.width / current.width;
+  const sy = previous.height / current.height;
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < .01 && Math.abs(sy - 1) < .01) return;
+  card.getAnimations().forEach((animation) => animation.cancel());
+  card.animate([
+    { transformOrigin: 'top left', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
+    { transformOrigin: 'top left', transform: 'none' },
+  ], { duration: 260, easing: 'cubic-bezier(.2,.75,.25,1)' });
+}
+
+function drawWidgets(previousPositions = new Map()) {
+  const current = layout();
+  const requested = new Set(current.widgets.map((widget) => widget.id));
+  const visible = new Set(visibleWidgets(current).map((widget) => widget.id));
+  const continuing = new Set(current.widgets.filter((widget) => visible.has(widget.id) && previousPositions.has(widget.type)).map((widget) => widget.type));
+  for (const [id, card] of cards) {
+    if (requested.has(id)) continue;
+    clearPeek(card);
+    card.inert = true;
+    if (card.hidden || continuing.has(card.dataset.widgetType)) {
+      card.remove();
+      cards.delete(id);
+      continue;
+    }
+    card.classList.add('leaving');
+    setTimeout(() => {
+      if (!card.classList.contains('leaving')) return;
+      card.remove();
+      if (cards.get(id) === card) cards.delete(id);
+    }, 230);
+  }
+  for (const widget of current.widgets) {
+    let card = cards.get(widget.id);
+    const shown = visible.has(widget.id);
+    const prior = shown ? previousPositions.get(widget.type) : undefined;
+    if (!card && !shown) continue;
+    if (!card) {
+      card = createCard(widget);
+      cards.set(widget.id, card);
+      scene.append(card);
+      bringForward(card);
+      requestAnimationFrame(() => requestAnimationFrame(() => card.classList.remove('entering')));
+    }
+    const wasHidden = card.hidden;
+    card.hidden = !shown;
+    card.inert = !shown;
+    card.classList.remove('leaving');
+    if (!shown) clearPeek(card);
+    syncWidget(card, widget);
+    drawGroupTabs(card, widget, current);
+    if (prior) {
+      card.classList.remove('entering');
+      animateFrom(card, prior);
+    } else if (shown && wasHidden) {
+      bringForward(card);
+    }
+  }
+  refreshVisibleFeeds();
+  $('empty').hidden = requested.size > 0;
+  if (!$('widget-menu').hidden) drawWidgetMenu();
+}
+
+function startGesture(event, card, widget, mode, activeWidget = widget) {
+  if (event.button !== 0 || event.buttons !== 1 || camera.panning || gesture || widget.locked || activeWidget.locked || (mode === 'resize' && widget.minimized)) return;
+  if (mode !== 'tab') event.preventDefault();
+  const handle = event.currentTarget;
+  gesture = {
+    card, widget, activeWidget, mode, handle, pointer: event.pointerId,
+    startX: event.clientX, startY: event.clientY, original: geometry(activeWidget), saved: { x: widget.x, y: widget.y, width: widget.width, height: widget.height }, changed: false,
+  };
+  handle.setPointerCapture(event.pointerId);
+  bringForward(card);
+  if (mode === 'resize') {
+    clearPeek(card);
+    card.revealBlocked = true;
+    card.classList.add('resizing');
+  } else if (mode === 'drag') {
+    card.classList.add('dragging');
+  }
+}
+
+function groupTarget(current, point) {
+  if (!groups) return undefined;
+  const cardsAtPointer = new Set(document.elementsFromPoint(point.x, point.y)
+    .map((element) => element.closest('.widget')).filter(Boolean));
+  for (const card of cardsAtPointer) {
+    if (card.inert) continue;
+    if (card === current.card) {
+      if (current.mode === 'tab') return undefined;
+      continue;
+    }
+    const widget = layout().widgets.find((entry) => entry.id === card.dataset.widgetId);
+    const title = card.querySelector(card.classList.contains('title-hidden') ? '.title-reveal' : '.widget-titlebar');
+    if (!widget || widget.locked || !title.getClientRects().length || (widget.groupId && widget.groupId === current.widget.groupId)) return undefined;
+    const bounds = title.getBoundingClientRect();
+    if (point.x >= bounds.left && point.x <= bounds.right && point.y >= bounds.top && point.y <= bounds.bottom) return { card, widget };
+    return undefined;
+  }
+}
+
+function highlightGroupTarget(current, point) {
+  const target = groupTarget(current, point);
+  if (current.target?.card !== target?.card) {
+    current.target?.card.classList.remove('group-target');
+    target?.card.classList.add('group-target');
+  }
+  current.target = target;
+}
+
+function copyGroupGeometry(widget, dimensions = widget) {
+  if (!groups || !widget.groupId) return;
+  const { x, y, width, height } = dimensions;
+  for (const member of groups.items(layout(), widget)) Object.assign(member, { x, y, width, height });
+}
+
+function moveGesture(event) {
+  if (!gesture || event.pointerId !== gesture.pointer) return;
+  const { card, widget, mode, original } = gesture;
+  const dx = (event.clientX - gesture.startX) / camera.scale;
+  const dy = (event.clientY - gesture.startY) / camera.scale;
+  if (Math.hypot(dx, dy) * camera.scale < (mode === 'tab' ? 7 : 2) && !gesture.changed) return;
+  gesture.changed = true;
+  if (mode === 'tab') {
+    if (!gesture.ghost) {
+      gesture.ghost = node('div', 'tab-drag-ghost', registry[widget.type].title);
+      scene.append(gesture.ghost);
+    }
+    const point = camera.toWorld(event.clientX + 10, event.clientY + 10);
+    gesture.ghost.style.left = `${point.x}px`;
+    gesture.ghost.style.top = `${point.y}px`;
+    highlightGroupTarget(gesture, pointerPosition);
+    triggerEffect('drag', event);
+    return;
+  }
+  if (mode === 'drag') {
+    widget.x = original.x + dx;
+    widget.y = original.y + dy;
+    highlightGroupTarget(gesture, pointerPosition);
+  } else {
+    widget.x = original.x;
+    widget.y = original.y;
+    widget.width = Math.max(172, original.width + dx);
+    widget.height = Math.max(116, original.height + dy);
+  }
+  applyGeometry(card, widget);
+  triggerEffect(mode, event);
+}
+
+function finishGesture(event) {
+  if (!gesture || (event && event.pointerId !== gesture.pointer)) return;
+  const current = gesture;
+  const { card, widget, handle, pointer, changed, mode } = current;
+  const dropped = event?.type === 'pointerup' && changed;
+  const target = dropped && mode !== 'resize' ? groupTarget(current, pointerPosition) : undefined;
+  gesture = undefined;
+  if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer);
+  current.target?.card.classList.remove('group-target');
+  current.ghost?.remove();
+  card.classList.remove('dragging', 'resizing');
+  clearPeek(card);
+  if (mode === 'resize') card.revealBlocked = overTitleArea(card, pointerPosition);
+  if (!changed) return;
+  if (target) {
+    if (mode === 'tab') groups.detach(layout(), widget);
+    groups.merge(layout(), widget, target.widget);
+    copyGroupGeometry(widget, target.widget);
+    drawWidgets();
+    bringForward(cards.get(widget.id));
+    report('Widgets grouped');
+  } else if (mode === 'tab') {
+    if (!dropped || overTitleArea(card, pointerPosition)) return;
+    const point = camera.toWorld(pointerPosition.x - 16, pointerPosition.y - 18);
+    groups.detach(layout(), widget);
+    Object.assign(widget, point);
+    drawWidgets();
+    bringForward(cards.get(widget.id));
+    report(`${registry[widget.type].title} detached`);
+  } else {
+    copyGroupGeometry(widget);
+  }
+  save();
+}
+
+const weatherCode = new Map([
+  [0, 'Clear sky'], [1, 'Mainly clear'], [2, 'Partly cloudy'], [3, 'Overcast'], [45, 'Fog'], [48, 'Rime fog'],
+  [51, 'Light drizzle'], [53, 'Drizzle'], [55, 'Heavy drizzle'], [56, 'Freezing drizzle'], [57, 'Freezing drizzle'],
+  [61, 'Light rain'], [63, 'Rain'], [65, 'Heavy rain'], [66, 'Freezing rain'], [67, 'Freezing rain'],
+  [71, 'Light snow'], [73, 'Snow'], [75, 'Heavy snow'], [77, 'Snow grains'], [80, 'Light showers'], [81, 'Showers'],
+  [82, 'Heavy showers'], [85, 'Snow showers'], [86, 'Snow showers'], [95, 'Thunderstorm'], [96, 'Thunderstorm with hail'], [99, 'Thunderstorm with hail'],
+]);
+const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const localClock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+const localDate = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const updateClock = () => {
+  const now = new Date();
+  const selection = window.getSelection();
+  const time = localClock.format(now);
+  const date = localDate.format(now);
+  for (const element of workspace.querySelectorAll('.clock-time,.clock-date')) {
+    if (selection && !selection.isCollapsed && selection.containsNode(element, true)) continue;
+    const value = element.classList.contains('clock-time') ? time : date;
+    if (element.textContent !== value) element.textContent = value;
+  }
+};
+const available = (value, suffix = '') => Number.isFinite(value) ? `${Math.round(value)}${suffix}` : '—';
+const daylight = (value) => typeof value === 'string' && value.includes('T') ? value.split('T')[1].slice(0, 5) : '—';
+
+function metrics(values) {
+  const grid = node('div', 'metrics');
+  for (const [title, value] of values) {
+    const metric = node('div', 'metric', title);
+    metric.append(node('strong', '', value));
+    grid.append(metric);
+  }
+  return grid;
+}
+
+function showWeather(target, data) {
+  const current = data?.current;
+  if (!current) throw new Error('Weather data unavailable');
+  const daily = data.daily || {};
+  target.replaceChildren(
+    node('div', 'temp', available(current.temperature_2m, '°F')),
+    node('div', 'weather-summary', weatherCode.get(current.weather_code) || 'Current conditions'),
+    metrics([
+      ['Feels like', available(current.apparent_temperature, '°F')],
+      ['Humidity', available(current.relative_humidity_2m, '%')],
+      ['Wind', available(current.wind_speed_10m, ' km/h')],
+      ['Low / high', `${available(daily.temperature_2m_min?.[0], '°')} / ${available(daily.temperature_2m_max?.[0], '°')}`],
+      ['Sunrise', daylight(daily.sunrise?.[0])],
+      ['Sunset', daylight(daily.sunset?.[0])],
+    ]),
+  );
+  if (data._stale) target.append(node('p', 'widget-caption', 'Last saved weather reading'));
+}
+
+function showPrices(target, data) {
+  const list = node('ul', 'data-list');
+  for (const [code, name, ticker] of [['bitcoin', 'Bitcoin', 'BTC'], ['ethereum', 'Ethereum', 'ETH'], ['solana', 'Solana', 'SOL']]) {
+    const asset = data?.[code];
+    const item = node('li', 'asset-row');
+    const label = node('div');
+    label.append(node('strong', '', name), node('small', '', ticker));
+    const value = node('div', 'asset-price');
+    value.append(node('strong', '', Number.isFinite(asset?.usd) ? money.format(asset.usd) : '—'));
+    const change = asset?.usd_24h_change;
+    value.append(node('small', change < 0 ? 'negative' : 'positive', Number.isFinite(change) ? `${change >= 0 ? '+' : ''}${change.toFixed(2)}%` : '—'));
+    item.append(label, value);
+    list.append(item);
+  }
+  target.replaceChildren(list);
+}
+
+function showNews(target, data) {
+  if (!Array.isArray(data) || !data.length) throw new Error('No stories available');
+  const list = node('ul', 'data-list');
+  for (const story of data) {
+    if (!story?.title) continue;
+    const item = node('li');
+    const title = button(story.title, 'news-title');
+    const caption = node('div', 'widget-caption', `${story.score ?? 0} points · ${story.by || 'Hacker News'}`);
+    title.disabled = !Number.isSafeInteger(story.id) || !api?.openStory;
+    title.addEventListener('click', async () => {
+      try {
+        await api.openStory(story.id);
+      } catch {
+        report('The story could not be opened.');
+      }
+    });
+    item.append(title, caption);
+    list.append(item);
+  }
+  target.replaceChildren(list);
+}
+
+function weatherSearch(content, widget, locationLabel, refresh) {
+  const form = node('form', 'weather-form');
+  const input = node('input');
+  input.placeholder = 'Find a city';
+  input.setAttribute('aria-label', 'Find a weather location');
+  input.required = true;
+  input.minLength = 2;
+  input.maxLength = 100;
+  const submit = node('button', '', 'Search');
+  submit.type = 'submit';
+  const candidates = node('select', 'weather-results');
+  candidates.hidden = true;
+  candidates.setAttribute('aria-label', 'Matching locations');
+  const message = node('div', 'widget-caption');
+  let results = [];
+  form.append(input, submit);
+  content.append(form, candidates, message);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const name = input.value.trim();
+    if (name.length < 2) return;
+    submit.disabled = true;
+    candidates.hidden = true;
+    message.textContent = '';
+    try {
+      const response = await api?.fetchWidget('weatherSearch', { name });
+      results = (response?.results || []).filter((entry) => Number.isFinite(entry.latitude) && Number.isFinite(entry.longitude));
+      if (!results.length) throw new Error('No matching locations');
+      const selectLabel = node('option', '', 'Select a location');
+      selectLabel.value = '';
+      candidates.replaceChildren(selectLabel);
+      for (const [index, entry] of results.entries()) {
+        const option = node('option', '', [entry.name, entry.admin1, entry.country].filter(Boolean).join(', '));
+        option.value = String(index);
+        candidates.append(option);
+      }
+      candidates.hidden = false;
+      candidates.focus();
+    } catch (error) {
+      message.textContent = friendlyError(error, 'Location search unavailable');
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  candidates.addEventListener('change', () => {
+    if (!candidates.value) return;
+    const entry = results[Number(candidates.value)];
+    widget.location = { name: [entry.name, entry.admin1 || entry.country].filter(Boolean).join(', '), latitude: entry.latitude, longitude: entry.longitude };
+    locationLabel.textContent = widget.location.name;
+    candidates.hidden = true;
+    input.value = '';
+    save();
+    refresh();
+  });
+}
+
+function renderContent(content, widget) {
+  if (Object.hasOwn(extras?.registry ?? {}, widget.type)) {
+    extras.render(content, widget, { save, report, node, button, labelButton, api, getLayoutWidgets: () => layout().widgets });
+    return;
+  }
+  if (widget.type === 'notes') {
+    const notes = node('textarea', 'notes');
+    notes.value = widget.note;
+    notes.placeholder = 'Write a note…';
+    notes.setAttribute('aria-label', 'Layout note');
+    notes.addEventListener('input', () => {
+      widget.note = notes.value;
+      save();
+    });
+    content.append(notes);
+    return;
+  }
+  if (widget.type === 'clock') {
+    content.classList.add('clock-content');
+    content.append(node('div', 'widget-caption', timeZone), node('div', 'clock-time', localClock.format(new Date())), node('div', 'clock-date', localDate.format(new Date())));
+    return;
+  }
+  const weather = widget.type === 'weather';
+  const source = weather ? widget.location.name : widget.type === 'crypto' ? 'CoinGecko · USD' : 'Hacker News';
+  const heading = node('div', 'widget-heading');
+  const locationLabel = node('span', '', source);
+  const refreshButton = button('↻', 'icon-button');
+  labelButton(refreshButton, 'Refresh widget data');
+  heading.append(locationLabel, refreshButton);
+  const result = node('div');
+  const error = node('p', 'widget-error');
+  error.hidden = true;
+  error.setAttribute('role', 'status');
+  content.append(heading, error, result);
+  let request = 0;
+  let lastAttempt = 0;
+  const refresh = async () => {
+    const current = ++request;
+    lastAttempt = Date.now();
+    refreshButton.disabled = true;
+    error.hidden = false;
+    error.textContent = 'Loading…';
+    try {
+      if (!api?.fetchWidget) throw new Error('Desktop data service unavailable');
+      const payload = await api.fetchWidget(widget.type, weather ? widget.location : undefined);
+      if (current !== request) return;
+      if (weather) showWeather(result, payload);
+      else if (widget.type === 'crypto') showPrices(result, payload);
+      else showNews(result, payload);
+      error.hidden = true;
+    } catch (issue) {
+      if (current !== request) return;
+      error.textContent = friendlyError(issue, 'Data unavailable. Check your connection and retry.');
+    } finally {
+      if (current === request) refreshButton.disabled = false;
+    }
+  };
+  content.refreshIfStale = () => {
+    if (!refreshButton.disabled && Date.now() - lastAttempt >= refreshInterval) refresh();
+  };
+  refreshButton.addEventListener('click', refresh);
+  if (weather) weatherSearch(content, widget, locationLabel, refresh);
+  refresh();
+}
+
+function refreshVisibleFeeds() {
+  if (document.hidden) return;
+  for (const widget of visibleWidgets()) {
+    if (!widget.minimized) cards.get(widget.id)?.querySelector('.widget-content')?.refreshIfStale?.();
+  }
+}
+
+function syncBackground() {
+  const background = state.background;
+  const backdrop = $('backdrop');
+  backdrop.style.opacity = String(clamp(background.opacity, 0, 100) / 100);
+  const key = [background.type, background.color, background.media?.url].join('|');
+  if (key === backdropKey) return;
+  backdropKey = key;
+  backdrop.replaceChildren();
+  backdrop.style.background = '';
+  if (background.type === 'color') backdrop.style.background = background.color;
+  if (background.type !== 'media' || !background.media) return;
+  const media = background.media;
+  const element = node(media.kind === 'video' ? 'video' : 'img');
+  if (media.kind === 'video') {
+    element.autoplay = true;
+    element.muted = true;
+    element.loop = true;
+    element.playsInline = true;
+  } else {
+    element.alt = '';
+  }
+  element.addEventListener('error', () => report('Background media could not be loaded.'));
+  element.src = media.url;
+  backdrop.append(element);
+}
+
+function syncSettings() {
+  document.body.dataset.theme = state.theme;
+  $('theme-options').querySelectorAll('button').forEach((option) => {
+    option.setAttribute('aria-pressed', String(option.dataset.theme === state.theme));
+  });
+  const background = state.background;
+  $('background-type').value = background.type;
+  $('background-color').value = background.color;
+  $('background-opacity').value = background.opacity;
+  $('opacity-value').value = `${background.opacity}%`;
+  $('media-name').textContent = background.media?.name || 'No media selected';
+  const appearance = state.widgetAppearance;
+  $('widget-material').value = appearance.material;
+  document.body.dataset.material = appearance.material;
+  $('widget-padding').value = appearance.padding;
+  $('padding-value').value = `${appearance.padding} px`;
+  $('widget-glow').value = appearance.glow;
+  $('glow-value').value = `${appearance.glow}%`;
+  document.body.style.setProperty('--widget-padding', `${appearance.padding}px`);
+  document.body.style.setProperty('--widget-glow', `${appearance.glow * .45}px`);
+  syncBackground();
+}
+
+function updateBackground(changes) {
+  Object.assign(state.background, changes);
+  syncSettings();
+  save();
+}
+
+function syncShortcut() {
+  $('shortcut-label').textContent = shortcut.split('+').join(' + ');
+  $('shortcut-input').value = shortcut;
+  $('shortcut-error').textContent = '';
+}
+
+async function initShortcut() {
+  try {
+    if (api?.getHotkey) shortcut = await api.getHotkey() || shortcut;
+  } finally {
+    syncShortcut();
+  }
+}
+
+async function saveShortcut(event) {
+  event.preventDefault();
+  const value = $('shortcut-input').value.trim();
+  try {
+    if (!api?.setHotkey) throw new Error('Shortcut settings require the desktop app.');
+    const result = await api.setHotkey(value);
+    if (!result?.ok) throw new Error(result?.error || 'The shortcut could not be registered.');
+    shortcut = result.shortcut || value;
+    syncShortcut();
+    report('Shortcut updated');
+  } catch (error) {
+    $('shortcut-error').textContent = friendlyError(error, 'Could not save the shortcut.');
+  }
+}
+
+async function chooseMedia() {
+  const control = $('media-pick');
+  control.disabled = true;
+  try {
+    if (!api?.pickMedia) throw new Error('File selection requires the desktop app.');
+    const media = await api.pickMedia();
+    if (media) updateBackground({ type: 'media', media });
+  } catch (error) {
+    report(friendlyError(error, 'The background file could not be opened.'));
+  } finally {
+    control.disabled = false;
+  }
+}
+
+for (const [id, name] of Object.entries(themes)) {
+  const option = button('');
+  option.dataset.theme = id;
+  option.append(node('span', `theme-swatch ${id}`), document.createTextNode(name));
+  option.addEventListener('click', () => {
+    const previousTheme = state.theme;
+    state.theme = id;
+    syncSettings();
+    triggerEffect('select', undefined, previousTheme);
+    save();
+  });
+  $('theme-options').append(option);
+}
+
+$('layout-add').addEventListener('click', () => openLayoutDialog('add'));
+$('layout-remove').addEventListener('click', () => openLayoutDialog('remove'));
+$('layout-cancel').addEventListener('click', () => $('layout-dialog').close());
+$('layout-form').addEventListener('submit', submitLayout);
+$('widget-add').addEventListener('click', () => toggleMenu());
+$('empty-add').addEventListener('click', () => toggleMenu(true));
+$('settings-open').addEventListener('click', () => {
+  toggleMenu(false);
+  syncShortcut();
+  $('settings').showModal();
+});
+$('settings-close').addEventListener('click', () => $('settings').close());
+$('background-type').addEventListener('change', (event) => updateBackground({ type: event.target.value }));
+$('background-color').addEventListener('input', (event) => updateBackground({ type: 'color', color: event.target.value }));
+$('background-opacity').addEventListener('input', (event) => updateBackground({ opacity: Number(event.target.value) }));
+for (const [input, property] of [['widget-padding', 'padding'], ['widget-glow', 'glow']]) {
+  $(input).addEventListener('input', (event) => {
+    state.widgetAppearance[property] = Number(event.target.value);
+    syncSettings();
+    save();
+  });
+}
+$('widget-material').addEventListener('change', (event) => {
+  state.widgetAppearance.material = event.target.value;
+  syncSettings();
+  save();
+});
+$('restore-titles').addEventListener('click', () => {
+  for (const widget of layout().widgets) widget.titleHidden = false;
+  drawWidgets();
+  save();
+  report('Title bars restored');
+});
+$('media-pick').addEventListener('click', chooseMedia);
+$('shortcut-form').addEventListener('submit', saveShortcut);
+$('overlay-hide').addEventListener('click', () => api?.hideOverlay());
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('widget-menu').hidden) {
+    toggleMenu(false);
+    $('widget-add').focus();
+  }
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!event.target.closest('#widget-menu,#widget-add,#empty-add')) toggleMenu(false);
+});
+window.addEventListener('pointermove', (event) => {
+  trackMouse(event);
+  moveGesture(event);
+});
+window.addEventListener('pointerup', (event) => {
+  pointerPosition = { x: event.clientX, y: event.clientY };
+  finishGesture(event);
+});
+window.addEventListener('pointercancel', finishGesture);
+window.addEventListener('blur', () => {
+  finishGesture();
+  pointerPosition = undefined;
+  for (const card of cards.values()) clearPeek(card);
+});
+function clearExitedTitleAreas() {
+  if (gesture || camera.panning) return;
+  for (const card of cards.values()) {
+    if (!card.revealBlocked && !card.peekTimer && !card.classList.contains('title-peek')) continue;
+    if (overTitleArea(card, pointerPosition)) continue;
+    clearPeek(card);
+    card.revealBlocked = false;
+  }
+}
+function trackMouse(event) {
+  if (event.pointerType === 'touch') return;
+  pointerPosition = { x: event.clientX, y: event.clientY };
+  clearExitedTitleAreas();
+}
+window.addEventListener('mousemove', trackMouse, true);
+window.addEventListener('mouseout', (event) => {
+  if (event.relatedTarget) return;
+  pointerPosition = undefined;
+  clearExitedTitleAreas();
+});
+let samplingPointer = false;
+setInterval(async () => {
+  if (samplingPointer || document.hidden || gesture || camera.panning) return;
+  const hidden = layout().widgets.filter((widget) => widget.titleHidden && !widget.minimized && !cards.get(widget.id)?.inert);
+  if (!hidden.length) return;
+  if (api?.getPointerPosition) {
+    samplingPointer = true;
+    try {
+      pointerPosition = (await api.getPointerPosition()) ?? undefined;
+    } catch {
+      // DOM mouse coordinates remain available when native sampling fails.
+    } finally {
+      samplingPointer = false;
+    }
+  }
+  if (gesture || camera.panning || document.hidden) return;
+  for (const widget of hidden) {
+    const card = cards.get(widget.id);
+    if (!card) continue;
+    if (overTitleArea(card, pointerPosition)) {
+      armPeek(card, widget);
+    } else {
+      clearPeek(card);
+      card.revealBlocked = false;
+    }
+  }
+}, 65);
+
+syncSettings();
+drawLayouts();
+drawWidgets();
+triggerEffect('startup');
+initShortcut().catch(() => report('Shortcut status unavailable'));
+setInterval(updateClock, 1000);
+setInterval(refreshVisibleFeeds, 30000);
+document.addEventListener('visibilitychange', () => {
+  refreshVisibleFeeds();
+  if (document.hidden) {
+    pointerPosition = undefined;
+    for (const card of cards.values()) clearPeek(card);
+    triggerEffect('close');
+  } else {
+    triggerEffect('open');
+  }
+});

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src overlay-media:; media-src overlay-media:; frame-src https://open.spotify.com; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <title>Afterglow Overlay</title>
+  <link rel="stylesheet" href="overlay.css">
+  <link rel="stylesheet" href="extras.css">
+  <script defer src="groups.js"></script>
+  <script defer src="extras.js"></script>
+  <script defer src="effects.js"></script>
+  <script defer src="canvas.js"></script>
+  <script defer src="renderer.js"></script>
+</head>
+<body data-theme="nord">
+  <div id="backdrop" aria-hidden="true"></div>
+  <header class="overlay-bar">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow</strong></div></div>
+    <nav class="layouts" aria-label="Layouts">
+      <div id="layout-tabs" role="tablist" aria-label="Layouts"></div>
+      <div class="layout-actions">
+        <button type="button" class="icon-button" id="layout-add" title="Create layout" aria-label="Create layout">+</button>
+        <button type="button" class="icon-button" id="layout-remove" title="Delete current layout" aria-label="Delete current layout">−</button>
+      </div>
+    </nav>
+    <div class="toolbar">
+      <button type="button" class="primary" id="widget-add" aria-expanded="false">＋ Widget</button>
+      <button type="button" class="icon-button" id="settings-open" title="Settings" aria-label="Settings">⚙</button>
+      <button type="button" class="icon-button" id="overlay-hide" title="Hide overlay" aria-label="Hide overlay">×</button>
+      <button type="button" id="canvas-reset" title="Reset canvas view · Left Alt + wheel to zoom · Middle drag or both buttons to pan" aria-label="Reset canvas view">100%</button>
+      <kbd id="shortcut-label" title="Toggle overlay">Shift + Tab</kbd>
+    </div>
+  </header>
+  <main id="workspace" aria-label="Widget workspace">
+    <div id="canvas-scene"></div>
+    <div id="empty"><span class="empty-icon" aria-hidden="true">◈</span><h1>Build this layout</h1><p>Add the widgets you want to see here.</p><button class="primary" type="button" id="empty-add">＋ Add a widget</button></div>
+  </main>
+  <div id="status" class="visually-hidden" role="status"></div>
+  <section id="widget-menu" class="popout" aria-label="Add widgets" hidden><h2>Widget library</h2><div id="widget-options"></div></section>
+  <dialog id="settings" class="panel">
+    <header class="dialog-header"><div><h2>Settings</h2><p>Appearance and overlay controls</p></div><button id="settings-close" type="button" class="icon-button" aria-label="Close settings">×</button></header>
+    <div class="settings-body">
+      <fieldset><legend>Theme</legend><div id="theme-options" class="theme-options"></div></fieldset>
+      <fieldset><legend>Background</legend>
+        <div class="field-grid"><label>Background type<select id="background-type"><option value="theme">Theme</option><option value="color">Solid color</option><option value="media">Picture, GIF or video</option></select></label><label>Solid color<input type="color" id="background-color" value="#111825"></label></div>
+        <div class="setting-row"><span id="media-name">No media selected</span><button type="button" id="media-pick">Choose file</button></div>
+        <label class="setting-row" for="background-opacity">Opacity <input type="range" id="background-opacity" min="0" max="100" step="1"><output id="opacity-value"></output></label>
+      </fieldset>
+      <fieldset><legend>Widgets</legend><label class="setting-row"><span>Material</span><select id="widget-material"><option value="tinted">Tinted glass</option><option value="clear">Clear glass</option><option value="frosted">Frosted glass</option></select></label><div class="setting-row"><button id="restore-titles" type="button">Restore all title bars in this layout</button></div><label class="setting-row"><span>Content padding</span><input type="range" id="widget-padding" min="0" max="32" step="1"><output id="padding-value"></output></label><label class="setting-row"><span>Glow</span><input type="range" id="widget-glow" min="0" max="100" step="1"><output id="glow-value"></output></label></fieldset>
+      <fieldset><legend>Overlay shortcut</legend><form id="shortcut-form"><div class="setting-row"><input id="shortcut-input" aria-label="Shortcut" placeholder="Shift+Tab" required><button type="submit">Save</button></div><p id="shortcut-error" role="status"></p></form></fieldset>
+    </div>
+  </dialog>
+  <dialog id="layout-dialog" class="panel compact">
+    <form id="layout-form">
+      <header class="dialog-header"><h2 id="layout-dialog-title">New layout</h2><button class="icon-button" id="layout-cancel" type="button" aria-label="Cancel">×</button></header>
+      <div class="settings-body"><label id="layout-name-field">Layout name<input id="layout-name" maxlength="36"></label><p id="layout-confirm-text" hidden></p><button type="submit" class="primary" id="layout-submit">Create layout</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
