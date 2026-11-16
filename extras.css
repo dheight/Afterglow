@@ -181,3 +181,67 @@
 .file-browser-preview:empty { display:none; }
 .file-browser-preview pre { margin:0; padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--surface); }
 .file-browser-preview :is(img,video,audio) { width:100%; max-height:42vh; object-fit:contain; }
+
+
+/* Let map visualizations use the widget's available height instead of leaving a dead band below them. */
+.widget-content:has(.weather-map,.air-map,.quake-globe-canvas) {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  overflow:hidden;
+}
+.widget-content:has(.weather-map) > .feed-widget,
+.widget-content:has(.air-map) > .air-traffic,
+.widget-content:has(.quake-globe) > .quake-globe,
+.widget-content:has(.quake-globe) > .feed-widget {
+  flex:1 1 auto;
+  min-height:0;
+}
+.widget-content:has(.weather-map) > .feed-widget {
+  display:flex;
+  flex-direction:column;
+  width:100%;
+}
+.widget-content:has(.weather-map) .feed-data {
+  display:flex;
+  flex:1 1 auto;
+  min-height:0;
+  width:100%;
+}
+.weather-map-frame {
+  flex:1 1 auto;
+  min-height:0;
+  width:100%;
+}
+.weather-map {
+  flex:1 1 auto;
+  height:100%;
+  min-height:0;
+}
+.widget-content:has(.air-map) .air-traffic {
+  display:flex;
+  flex-direction:column;
+  width:100%;
+}
+.air-viewport {
+  flex:1 1 auto;
+  min-height:145px;
+}
+.air-map {
+  height:100%;
+  min-height:0;
+}
+.widget-content:has(.quake-globe) .quake-globe {
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  min-height:0;
+}
+.quake-globe-view {
+  flex:1 1 auto;
+  min-height:150px;
+}
+.quake-globe-view .quake-globe-canvas {
+  height:100%;
+  min-height:0;
+}
