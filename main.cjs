@@ -1,6 +1,10 @@
-const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, safeStorage, screen, shell, Tray } = require('electron')
+const { createFileBrowser } = require('./file-browser-data.cjs')
+const { fetchAirTraffic } = require('./air-traffic-data.cjs')
+const { fetchSpace } = require('./space-data.cjs')
+const { fetchMapFeed } = require('./map-feed-data.cjs')
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, safeStorage, screen, shell, Tray } = require('electron')
 const { createReadStream, readFileSync, renameSync, writeFileSync } = require('node:fs')
-const { stat } = require('node:fs/promises')
+const { open, stat } = require('node:fs/promises')
 const { basename, extname, join } = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { Readable } = require('node:stream')
@@ -8,6 +12,15 @@ const { pathToFileURL } = require('node:url')
 const { setTimeout: delay } = require('node:timers/promises')
 const { createCalendar } = require('./calendar.cjs')
 const { cpus, freemem, totalmem, uptime } = require('node:os')
+const { createGpuTelemetry } = require('./gpu-telemetry.cjs')
+const { createLocalServices, MAX_NZB_BYTES, MAX_IMMICH_BYTES, immichTypes } = require('./local-services.cjs')
+const { createHomeAssistant } = require('./home-assistant.cjs')
+const { createLifx } = require('./lifx.cjs')
+const { createLifxRoomEngine } = require('./lifx-room-engine.cjs')
+const { createLanControls } = require('./lan-controls.cjs')
+const { readNeighbors } = require('./network-neighbors.cjs')
+const { createZwave } = require('./zwave.cjs')
+const { publicWidgetTypes, fetchPublicWidget } = require('./public-widget-data.cjs')
 
 const DEFAULT_HOTKEY = 'Shift+Tab'
 const APP_NAME = 'Afterglow Overlay'
@@ -33,8 +46,34 @@ let settings = { shortcut: DEFAULT_HOTKEY, media: {}, weather: {} }
 let activeHotkey
 let overlayWindow
 let tray
+let pickingLanFile = false
 const apiCache = new Map()
 let previousCpu
+const gpuTelemetry = createGpuTelemetry()
+const lifx = createLifx()
+const lifxRoom = createLifxRoomEngine({ desktopCapturer, screen, lifx })
+const lanControls = createLanControls({
+  fetch: (...args) => globalThis.fetch(...args),
+  readConfig: () => settings.lanControls,
+  writeConfig: (lanControls) => saveSettings({ ...settings, lanControls }),
+})
+const zwave = createZwave({
+  readConfig: () => settings.zwave,
+  writeConfig: (value) => saveSettings({ ...settings, zwave: value }),
+})
+const local = createLocalServices({
+  safeStorage,
+  fetch: (...args) => globalThis.fetch(...args),
+  readConfig: () => settings.localServices,
+  writeConfig: (localServices) => saveSettings({ ...settings, localServices }),
+  neighbors: readNeighbors,
+})
+const ha = createHomeAssistant({
+  safeStorage,
+  fetch: (...args) => net.fetch(...args),
+  readConfig: () => settings.homeAssistant,
+  writeConfig: (homeAssistant) => saveSettings({ ...settings, homeAssistant }),
+})
 const calendar = createCalendar({
   safeStorage,
   storagePath: join(app.getPath('userData'), 'calendar-session.bin'),
@@ -51,6 +90,10 @@ function loadSettings() {
     if (typeof stored.shortcut === 'string') settings.shortcut = stored.shortcut
     if (stored.media && typeof stored.media === 'object') settings.media = stored.media
     if (stored.weather && typeof stored.weather === 'object') settings.weather = stored.weather
+    if (stored.localServices && typeof stored.localServices === 'object') settings.localServices = stored.localServices
+    if (stored.homeAssistant && typeof stored.homeAssistant === 'object') settings.homeAssistant = stored.homeAssistant
+    if (stored.zwave && typeof stored.zwave === 'object') settings.zwave = stored.zwave
+    if (stored.lanControls && typeof stored.lanControls === 'object') settings.lanControls = stored.lanControls
   } catch (error) {
     if (error.code !== 'ENOENT') console.warn('Could not read overlay settings:', error.message)
   }
@@ -126,11 +169,12 @@ function createTray() {
     }
   }
   tray = new Tray(nativeImage.createFromBitmap(bitmap, { width: size, height: size }))
-  tray.setToolTip(APP_NAME)
+  tray.setToolTip(APP_NAME + ' ' + require('./package.json').version)
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show overlay', click: showOverlay },
     { label: 'Hide overlay', click: () => overlayWindow?.hide() },
     { type: 'separator' },
+    { label: 'Stop room lighting effects', click: () => lifxRoom.stop() },
     { label: 'Quit ' + APP_NAME, click: () => app.quit() },
   ]))
   tray.on('click', toggleOverlay)
@@ -154,6 +198,7 @@ function createWindow() {
     hasShadow: false,
     roundedCorners: false,
     webPreferences: {
+      backgroundThrottling: false,
       preload: join(__dirname, 'preload.cjs'),
       sandbox: true,
       contextIsolation: true,
@@ -164,6 +209,8 @@ function createWindow() {
   overlayWindow.setAlwaysOnTop(true, 'screen-saver')
   overlayWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   overlayWindow.webContents.session.setPermissionCheckHandler(() => false)
+  overlayWindow.webContents.on('render-process-gone', () => lifxRoom.stop())
+  overlayWindow.webContents.on('destroyed', () => lifxRoom.stop())
   overlayWindow.webContents.on('will-navigate', (event) => event.preventDefault())
   overlayWindow.webContents.on('context-menu', (_event, details) => showContextMenu(details))
   overlayWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -221,6 +268,40 @@ async function connectCalendar(credentials) {
   }
 }
 
+async function pickLocalServiceFile({ title, name, extensions, limit, invalid, send }) {
+  if (pickingLanFile) throw new Error('A file picker or upload is already open.')
+  pickingLanFile = true
+  try {
+    const result = await dialog.showOpenDialog(overlayWindow, {
+      title,
+      properties: ['openFile'],
+      filters: [{ name, extensions }],
+    })
+    const path = result.filePaths?.[0]
+    if (result.canceled || !path) return { added: false }
+    if (!extensions.includes(extname(path).slice(1).toLowerCase())) throw new Error(invalid)
+    let file
+    let bytes
+    let info
+    try {
+      file = await open(path, 'r')
+      info = await file.stat()
+      if (!info.isFile() || !info.size || info.size > limit) throw new Error()
+      const chunks = []
+      for await (const chunk of file.createReadStream({ autoClose: false, end: limit })) chunks.push(chunk)
+      bytes = Buffer.concat(chunks)
+      if (!bytes.length || bytes.length > limit) throw new Error()
+    } catch {
+      throw new Error(invalid)
+    } finally {
+      await file?.close()
+    }
+    return await send(basename(path), bytes, info)
+  } finally {
+    pickingLanFile = false
+  }
+}
+
 function mediaType(file) {
   return MEDIA_TYPES[extname(file).slice(1).toLowerCase()]
 }
@@ -257,16 +338,21 @@ function parseRange(value, size) {
   return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start <= end ? { start, end } : null
 }
 
+const fileBrowser = createFileBrowser({ mediaType, external: file => shell.openPath(file) })
+
 async function serveMedia(request) {
   const url = new URL(request.url)
-  const [, key, encodedName] = url.pathname.split('/')
-  if (url.hostname !== 'background' || !/^[\da-f-]{36}$/i.test(key || '') || !['GET', 'HEAD'].includes(request.method)) {
-    return new Response(null, { status: 404 })
-  }
-  const file = settings.media[key]
-  const type = typeof file === 'string' && mediaType(file)
-  if (!type || encodeURIComponent(basename(file)) !== encodedName) return new Response(null, { status: 404 })
+  if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, {status:404})
   try {
+    let file
+    if (url.hostname === 'files') file = await fileBrowser.media(url)
+    else if (url.hostname === 'background') {
+      const [, key, encodedName] = url.pathname.split('/')
+      file = /^[\da-f-]{36}$/i.test(key || '') && settings.media[key]
+      if (!file || encodeURIComponent(basename(file)) !== encodedName) return new Response(null, {status:404})
+    }
+    const type = typeof file === 'string' && mediaType(file)
+    if (!type) return new Response(null, {status:404})
     const details = await stat(file)
     if (!details.isFile()) return new Response(null, { status: 404 })
     const requestedRange = request.headers.get('range')
@@ -289,7 +375,7 @@ async function jsonFetch(url, provider, options = {}) {
   const request = async (transport) => {
     const response = await transport(url, {
       credentials: 'omit',
-      headers: { Accept: 'application/json', 'User-Agent': 'AfterglowOverlay/1.0' },
+      headers: { Accept: 'application/json', 'User-Agent': 'AfterglowOverlay/1.0', ...options.headers },
       redirect: 'error',
       signal: AbortSignal.timeout(6500),
     })
@@ -331,7 +417,20 @@ function apiResult(key, duration, loader) {
   return promise
 }
 
+const cryptoData = require('./crypto-widget-data.cjs').createCryptoData({ jsonFetch })
+
 function fetchWidget(type, args) {
+  if (type === 'airtraffic') return fetchAirTraffic(args, { jsonFetch, apiResult })
+  if (type === 'spaceIss' || type === 'spaceLaunches' || type === 'spaceCatalog') return fetchSpace(type, args, { jsonFetch, apiResult })
+  if (type === 'rss' || type === 'weathermap') return fetchMapFeed(type, args, { fetch: (...params) => net.fetch(...params), jsonFetch, apiResult })
+  if (type === 'cryptoMarkets') return cryptoData.markets()
+  if (type === 'cryptoChart') return cryptoData.chart(args)
+  if (type === 'homeassistant') return ha.lights()
+  if (type === 'zwave') return zwave.load()
+  if (type === 'lifx') return lifx.lights({ refresh: args?.refresh === true })
+  if (lanControls.has(type)) return lanControls.load(type)
+  if (publicWidgetTypes.includes(type)) return fetchPublicWidget(type, args, { jsonFetch, apiResult })
+  if (local.has(type)) return local.load(type)
   if (type === 'calendar') return calendar.events()
   if (type === 'systemVitals') {
     return apiResult(type, 1000, async () => {
@@ -350,6 +449,8 @@ function fetchWidget(type, args) {
         cpu: valid ? Math.round(100 * (total - idle) / total) : null,
         memory: memory ? Math.round(100 * (1 - freemem() / memory)) : null,
         uptime: uptime(),
+        gpu: overlayWindow?.isVisible()
+          ? gpuTelemetry.read() : { status: 'sampling', adapters: [] },
       }
     })
   }
@@ -432,7 +533,11 @@ if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', showOverlay)
   app.on('activate', showOverlay)
-  app.on('will-quit', () => globalShortcut.unregisterAll())
+  app.on('will-quit', () => {
+    gpuTelemetry.stop()
+    lifxRoom.stop()
+    globalShortcut.unregisterAll()
+  })
   app.whenReady().then(() => {
     loadSettings()
     calendar.load()
@@ -442,7 +547,7 @@ else {
     handle('overlay:set-hotkey', setHotkey)
     handle('overlay:hide', () => overlayWindow.hide())
     handle('overlay:pointer-position', () => {
-      if (!overlayWindow?.isVisible?.() || !overlayWindow.isFocused?.()) return null
+      if (!overlayWindow?.isVisible?.()) return null
       const point = screen.getCursorScreenPoint?.()
       const bounds = overlayWindow.getContentBounds?.()
       if (!point || !bounds) return null
@@ -454,6 +559,48 @@ else {
     handle('overlay:pick-media', () => pickMedia())
     handle('overlay:pick-playback-media', () => pickMedia(true))
     handle('overlay:widget-data', fetchWidget)
+    handle('overlay:files-choose', async () => {
+      const result = await dialog.showOpenDialog(overlayWindow, {title:'Choose a folder to browse',properties:['openDirectory']})
+      return result.canceled || !result.filePaths[0] ? null : fileBrowser.choose(result.filePaths[0])
+    })
+    handle('overlay:files-list', fileBrowser.list)
+    handle('overlay:files-preview', fileBrowser.preview)
+    handle('overlay:files-open', fileBrowser.openExternal)
+    handle('overlay:local-services-config', local.config)
+    handle('overlay:local-services-set', local.setConfig)
+    handle('overlay:local-services-open', async (id) => {
+      await shell.openExternal(local.webUrl(id))
+      overlayWindow?.hide()
+    })
+    handle('overlay:local-services-lookup', local.lookup)
+    handle('overlay:local-services-add', local.add)
+    handle('overlay:nzbget-add-file', () => pickLocalServiceFile({
+      title: 'Add an NZB file to NZBGet', name: 'NZB files', extensions: ['nzb'], limit: MAX_NZB_BYTES,
+      invalid: 'Choose a readable NZB file up to 8 MiB.', send: local.addNzbFile,
+    }))
+    handle('overlay:pihole-add-domain', local.addPiHoleDomain)
+    handle('overlay:immich-add-file', () => pickLocalServiceFile({
+      title: 'Upload a photo or video to Immich', name: 'Photos and videos', extensions: Object.keys(immichTypes),
+      limit: MAX_IMMICH_BYTES, invalid: 'Choose a readable photo or video up to 32 MiB.',
+      send: local.addImmichFile,
+    }))
+    handle('overlay:network-devices-set', local.setDevices)
+    handle('overlay:ha-config', () => ha.config())
+    handle('overlay:ha-set', (...args) => ha.setConfig(...args))
+    handle('overlay:ha-light', (args) => ha.setLight(args))
+    handle('overlay:ha-entity', (args) => ha.setEntity(args))
+    handle('overlay:lifx-set', lifx.setLight)
+    handle('overlay:lifx-room-displays', lifxRoom.displays)
+    handle('overlay:lifx-room-status', lifxRoom.status)
+    handle('overlay:lifx-room-start', lifxRoom.start)
+    handle('overlay:lifx-room-stop', (roomId) => typeof roomId === 'string' && roomId ? lifxRoom.stop(roomId) : lifxRoom.status())
+    handle('overlay:lifx-room-audio', lifxRoom.pushAudio)
+    handle('overlay:zwave-config', zwave.config)
+    handle('overlay:zwave-config-set', zwave.setConfig)
+    handle('overlay:zwave-set', zwave.change)
+    handle('overlay:lan-control-config', lanControls.config)
+    handle('overlay:lan-control-config-set', lanControls.setConfig)
+    handle('overlay:lan-control-set', lanControls.change)
     handle('overlay:open-story', openStory)
     handle('overlay:open-link', openLink)
     handle('overlay:calendar-status', calendar.status)

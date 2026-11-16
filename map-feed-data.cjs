@@ -1,0 +1,56 @@
+'use strict'
+
+const presets = {
+  ars: 'https://feeds.arstechnica.com/arstechnica/index',
+  redditGaming: 'https://www.reddit.com/r/gaming/.rss',
+  redditTechnology: 'https://www.reddit.com/r/technology/.rss',
+  twiv: 'https://www.youtube.com/feeds/videos.xml?channel_id=UCZ7AeeVbyslLM_8-nVy2B8Q',
+  bbc: 'https://feeds.bbci.co.uk/news/world/rss.xml',
+  verge: 'https://www.theverge.com/rss/index.xml',
+}
+
+function fetchMapFeed(type, args, { fetch, jsonFetch, apiResult }) {
+  if (type === 'rss') {
+    const feed = presets[args?.id]
+    if (!Object.hasOwn(presets, args?.id) || !feed) throw new Error('Choose a feed preset.')
+    return apiResult('rss:' + args.id, 300000, async () => {
+      const response = await fetch(feed, {
+        credentials: 'omit', redirect: 'follow', signal: AbortSignal.timeout(7500),
+        headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml', 'User-Agent': 'AfterglowOverlay/1.3' },
+      })
+      if (!response.ok || !response.body) throw new Error('This feed is unavailable (HTTP ' + response.status + ').')
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let xml = ''
+      let length = 0
+      while (true) {
+        const {value, done} = await reader.read()
+        if (done) break
+        length += value.byteLength
+        if (length > 1024 * 1024) {
+          await reader.cancel()
+          throw new Error('The feed exceeds 1 MB.')
+        }
+        xml += decoder.decode(value, {stream: true})
+      }
+      return { xml: xml + decoder.decode(), base: response.url || feed }
+    })
+  }
+  const { latitude, longitude } = args || {}
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) throw new Error('Choose a valid map center.')
+  const center = { lat: Math.max(-80, Math.min(80, latitude)), lon: longitude }
+  const points = Array.from({length: 25}, (_, i) => ({
+    lat: +(center.lat + ((i / 5 | 0) - 2) * 3.4).toFixed(2),
+    lon: +(((center.lon + (i % 5 - 2) * 5.5 + 540) % 360) - 180).toFixed(2),
+  }))
+  const query = new URLSearchParams({
+    latitude: points.map(p => p.lat).join(','), longitude: points.map(p => p.lon).join(','),
+    current: 'temperature_2m,precipitation,wind_speed_10m,wind_direction_10m', temperature_unit: 'fahrenheit',
+  })
+  return apiResult('weathermap:' + query, 600000, async () => {
+    const response = await jsonFetch('https://api.open-meteo.com/v1/forecast?' + query, 'Open-Meteo weather map', {directFallback: true})
+    if (!Array.isArray(response) || response.length !== points.length) throw new Error('Open-Meteo did not return the regional grid.')
+    return { center, cells: points.map((point, index) => ({...point, ...(response[index]?.current || {})})) }
+  })
+}
+module.exports = { fetchMapFeed }

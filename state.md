@@ -57,3 +57,49 @@ Only the listed owner edits a file while work is active. QA sends bugs to the co
 | T13 | Coder | Briefing, Focus Timer, System Monitor, and native pointer sample | Complete |
 | T14 | QA | Verify the new interactions, widget data, and existing layout workflows | Chromium and simulated Electron checks passed |
 | B05 | Coordinator | Recurring Windows hidden-title hover failure | Native cursor fallback and manual recovery implemented. Native Windows retest open |
+
+## Title recovery and telemetry queue
+
+| ID | Owner | Task | Status |
+| --- | --- | --- | --- |
+| B06 | Coordinator | Title bar still fails to reappear on Windows | Removed focus gate and added progress and manual recovery. Native Windows retest open |
+| T15 | Coder | Per-adapter GPU counters and metric history | Implemented. Live Windows counters remain to be tested |
+| T16 | Coordinator | Dot-free canvas and three visual passes | Complete |
+| T17 | QA | Title recovery, telemetry and visual regression checks | Chromium and simulated Electron checks passed |
+
+## Local integration queue
+
+| ID | Owner | Task | Status |
+| --- | --- | --- | --- |
+| T18 | Coder | Arr queue, history, search and add, plus NZBGet, Immich, Pi-hole and pinned network devices | Implemented |
+| T19 | Coordinator | Individual service widgets and connection setup | Implemented |
+| T20 | Coordinator | Home Assistant discovery, favorites, light controls, toggles, scenes, and sensor readouts | Implemented |
+| T21 | QA | Service and Home Assistant fixtures, renderer regressions | Passed against Chromium and API fixtures |
+| T22 | QA | Verify live LAN services, native Windows title hover and actual GPU counters | Requires a Windows host on the target LAN |
+
+## Version identification and full-widget hover
+
+| ID | Owner | Task | Status |
+| --- | --- | --- | --- |
+| B07 | Coordinator | Distinguish current build from stale saved ZIP or already-running instance | Versioned archive, folder, executable and UI |
+| B08 | Coordinator | Start title-bar hover over the widget body | Implemented |
+| B09 | Coordinator | Keep title reveal in the title strip and light the outer glow on pointer hover | Implemented |
+
+## Version 1.2.0
+
+| ID | Owner | Task | Status |
+| --- | --- | --- | --- |
+| T23 | Coordinator | Background effects, title recovery, scrollbars, resize corners, and searchable library | Implemented |
+| T24 | Coordinator | Centralized Connections, direct device widgets and live feeds | Implemented |
+| T25 | Coder | Standalone device adapters, device inventory and public feeds | Implemented; live LAN validation requires the target hardware |
+
+## Version 1.3.0
+
+| ID | Owner | Task | Status |
+| --- | --- | --- | --- |
+| T26 | Coordinator | Background-only Synthwave wave variants, clean title recovery, LIFX grid and wheel | Implemented |
+| T27 | Globe | Offline map geometry and rotating Earthquakes globe | Implemented and browser-tested |
+| T28 | LAN | Device names, new observations, and Z-Wave JS controls | Implemented and protocol-tested |
+| T29 | Room | LIFX 3D placement, selected-display sync, audio-file visualizer and spatial effects | Implemented |
+| T30 | Crypto | Top movers and clickable price charts | Implemented and browser-tested |
+| T31 | Coordinator | RSS presets, regional Weather Map and copy to layout | Implemented |

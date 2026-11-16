@@ -1,0 +1,21 @@
+.network-neighbors .new-neighbor {
+  border-color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 19%,var(--shade));
+}
+.neighbor-badge {
+  display:inline-block;
+  margin-inline-start:7px;
+  padding:1px 5px;
+  border-radius:4px;
+  background:var(--accent);
+  color:var(--ground);
+  font-size:9px;
+  font-weight:800;
+  text-transform:uppercase;
+  letter-spacing:.04em;
+}
+.zwave-devices { display:grid; gap:7px; margin-block:8px; }
+.zwave-device { display:grid; gap:6px; background:var(--shade); border:1px solid var(--line); border-radius:8px; padding:8px; }
+.zwave-actions,.zwave-connection { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.zwave-connection input { flex:1; min-width:70px; }
+.zwave-device button,.zwave-connection button { padding:4px 7px; }

@@ -9,7 +9,7 @@ const storageKey = 'glass-overlay.v1';
 const workspace = $('workspace');
 const scene = $('canvas-scene');
 const themes = {
-  nord: 'Nord', dracula: 'Dracula', cyberpunk: 'Cyberpunk', everforest: 'Everforest',
+  spectrum: 'Spectrum', nord: 'Nord', dracula: 'Dracula', cyberpunk: 'Cyberpunk', everforest: 'Everforest',
   aqua: 'Aqua', synthwave: 'Synthwave', forest: 'Forest', mountain: 'Mountain',
   desert: 'Desert', cyber: 'Cyber', music: 'Music', holiday: 'Holiday',
 };
@@ -18,7 +18,7 @@ const registry = {
   clock: { title: 'Clock', icon: '◷', caption: 'Local time and date', width: 290, height: 167 },
   notes: { title: 'Notes', icon: '▤', caption: 'Save a note on this layout', width: 290, height: 200 },
   news: { title: 'Hacker News', icon: '≡', caption: 'Top community stories', width: 320, height: 290 },
-  crypto: { title: 'Crypto prices', icon: '◇', caption: 'USD prices and 24-hour change', width: 300, height: 235 },
+  crypto: { title: 'Crypto Markets', icon: '◇', caption: 'Market ranks, movers and price charts', width: 355, height: 345 },
   ...extras?.registry,
 };
 const boardman = { name: 'Boardman, OR', latitude: 45.8399, longitude: -119.7006 };
@@ -26,7 +26,7 @@ const cards = new Map();
 const uid = () => crypto.randomUUID();
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 const titleHeight = 40;
-const revealDelay = 5000;
+const revealDelay = 2000;
 const refreshInterval = 5 * 60 * 1000;
 let gesture;
 let layer = 10;
@@ -60,9 +60,9 @@ function defaultState() {
   initial.widgets[2].x = 342;
   initial.widgets[2].y = 207;
   return {
-    layouts: [initial], active: initial.id, theme: 'nord',
+    layouts: [initial], active: initial.id, theme: 'spectrum',
     background: { type: 'theme', color: '#111825', opacity: 72, media: null },
-    widgetAppearance: { padding: 6, glow: 15, material: 'tinted' },
+    widgetAppearance: { padding: 6, glow: 15, material: 'tinted', motion: 'full' },
   };
 }
 
@@ -112,10 +112,10 @@ function friendlyError(error, fallback) {
 }
 function layout() { return state.layouts.find((entry) => entry.id === state.active); }
 
-function triggerEffect(type, event, previousTheme) {
+function triggerEffect(type, event, previousTheme, card) {
   effects?.trigger?.(state.theme, type, {
-    x: event?.clientX, y: event?.clientY, previousTheme,
-    backdrop: $('backdrop'), workspace,
+    x: event?.clientX, y: event?.clientY, previousTheme, frame: card?.getBoundingClientRect(),
+    backdrop: $('backdrop'), workspace, intensity: state.widgetAppearance.motion,
   });
 }
 
@@ -199,21 +199,44 @@ function toggleMenu(force) {
   const open = force ?? $('widget-menu').hidden;
   $('widget-menu').hidden = !open;
   $('widget-add').setAttribute('aria-expanded', String(open));
-  if (open) drawWidgetMenu();
+  if (open) {
+    $('widget-search').value = '';
+    drawWidgetMenu();
+    $('widget-search').focus();
+  }
 }
 
 function drawWidgetMenu() {
-  $('widget-options').replaceChildren();
+  const target = $('widget-options');
+  target.replaceChildren();
+  const term = $('widget-search').value.toLowerCase().trim();
+  const groups = new Map();
   for (const [type, definition] of Object.entries(registry)) {
-    if (definition.legacy) continue;
-    const option = button('');
-    option.dataset.addWidget = type;
-    option.disabled = layout().widgets.some((widget) => widget.type === type);
-    option.append(node('span', '', definition.icon), node('strong', '', definition.title), node('small', '', option.disabled ? 'Already on this layout' : definition.caption));
-    option.addEventListener('click', (event) => addWidget(type, event));
-    $('widget-options').append(option);
+    if (definition.legacy || ![definition.title, definition.caption, definition.category].some((value) => value?.toLowerCase().includes(term))) continue;
+    const category = definition.category || (type === 'system' ? 'System' : 'Everyday');
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push([type, definition]);
   }
+  for (const [category, items] of groups) {
+    const section = node('section', 'widget-catalog-section');
+    section.append(node('h3', '', category));
+    const grid = node('div', 'widget-catalog-grid');
+    for (const [type, definition] of items) {
+      const option = button('');
+      option.dataset.addWidget = type;
+      option.disabled = layout().widgets.some((widget) => widget.type === type);
+      option.append(node('span', '', definition.icon), node('strong', '', definition.title),
+        node('small', '', option.disabled ? 'Already on this layout' : definition.caption));
+      option.addEventListener('click', (event) => addWidget(type, event));
+      grid.append(option);
+    }
+    section.append(grid);
+    target.append(section);
+  }
+  if (!groups.size) target.append(node('p', 'widget-caption', 'No matching widgets.'));
 }
+
+$('widget-search').addEventListener('input', drawWidgetMenu);
 
 function addWidget(type, event) {
   const widgets = layout().widgets;
@@ -258,29 +281,81 @@ function applyGeometry(card, widget) {
 }
 
 function clearPeek(card) {
-  clearTimeout(card.peekTimer);
-  card.peekTimer = undefined;
+  card.titleEnteredAt = undefined;
+  card.titleExitedAt = undefined;
+  card.titlePeekUntil = undefined;
   card.classList.remove('title-peek');
 }
 
-function overTitleArea(card, point) {
-  if (!point || card.inert || document.hidden || camera.panning) return false;
-  const bounds = card.getBoundingClientRect();
-  const { x, y } = point;
-  if (x < bounds.left || x >= bounds.right || y < bounds.top || y >= Math.min(bounds.bottom, bounds.top + titleHeight * camera.scale)) return false;
-  return document.elementsFromPoint(x, y).find((element) => element.matches('.widget')) === card;
+function containsPoint(bounds, point) {
+  return point && point.x >= bounds.left && point.x < bounds.right &&
+    point.y >= bounds.top && point.y < bounds.bottom;
 }
 
-function armPeek(card, widget) {
-  if (!widget.titleHidden || widget.minimized || gesture || card.peekTimer || card.classList.contains('title-peek') ||
-    card.revealBlocked || !overTitleArea(card, pointerPosition)) return;
-  card.peekTimer = setTimeout(() => {
-    card.peekTimer = undefined;
-    if (widget.titleHidden && !gesture && overTitleArea(card, pointerPosition)) {
-      card.classList.add('title-peek');
-      triggerEffect('hover', { clientX: pointerPosition.x, clientY: pointerPosition.y });
+function overTitleArea(card, point) {
+  if (card.inert || card.hidden || camera.panning ||
+      !containsPoint(card.querySelector('.title-reveal').getBoundingClientRect(), point)) return false;
+  return document.elementFromPoint(point.x, point.y)?.closest('.widget') === card;
+}
+
+function hoveredWidget(point) {
+  return point && document.elementFromPoint(point.x, point.y)?.closest('.widget');
+}
+
+function showTitlePeek(card) {
+  clearPeek(card);
+  card.classList.add('title-peek');
+  card.titlePeekUntil = performance.now() + 4500;
+  if (pointerPosition) triggerEffect('hover', { clientX: pointerPosition.x, clientY: pointerPosition.y });
+}
+
+let litWidget;
+const pressedPointers = new Set();
+let lastInteraction = -Infinity;
+function updateTitleHover(point) {
+  if (gesture || camera.panning || document.hidden) return;
+  const now = performance.now();
+  const hovered = hoveredWidget(point);
+  if (hovered !== litWidget) {
+    litWidget?.classList.remove('pointer-hover');
+    hovered?.classList.add('pointer-hover');
+    litWidget = hovered;
+  }
+  for (const widget of layout().widgets) {
+    const card = cards.get(widget.id);
+    if (!widget.titleHidden || widget.minimized || !card || card.inert) continue;
+    const interacting = pressedPointers.size > 0 || now - lastInteraction < 400 ||
+      Boolean(document.querySelector('dialog[open]')) || !$('widget-menu').hidden;
+    if (interacting) {
+      if (!pressedPointers.size || !card.querySelector('.widget-titlebar').contains(document.activeElement)) clearPeek(card);
+      card.titleEnteredAt = undefined;
+      continue;
     }
-  }, revealDelay);
+    if (card.classList.contains('title-peek')) {
+      if (now >= card.titlePeekUntil) {
+        clearPeek(card);
+        card.revealBlocked = overTitleArea(card, point);
+        continue;
+      }
+      if (hovered === card) {
+        card.titleExitedAt = undefined;
+      } else {
+        card.titleExitedAt ??= now;
+        const focusedControl = card.querySelector('.widget-titlebar').contains(document.activeElement) && document.activeElement.matches(':focus-visible');
+        if (!focusedControl && now - card.titleExitedAt >= 220) clearPeek(card);
+      }
+      continue;
+    }
+    if (hovered !== card || !overTitleArea(card, point)) {
+      clearPeek(card);
+      card.revealBlocked = false;
+      continue;
+    }
+    if (card.revealBlocked) continue;
+    card.titleEnteredAt ??= now;
+    const elapsed = now - card.titleEnteredAt;
+    if (elapsed >= revealDelay) showTitlePeek(card);
+  }
 }
 
 function syncZoom(card, widget) {
@@ -312,7 +387,38 @@ function syncWidget(card, widget) {
   applyGeometry(card, widget);
 }
 
+let copySource;
+function openWidgetCopy(widget) {
+  copySource = widget;
+  const select = $('widget-copy-layout');
+  select.replaceChildren();
+  for (const entry of state.layouts) {
+    if (entry.id === state.active || entry.widgets.some((item) => item.type === widget.type)) continue;
+    const option = node('option', '', entry.name);
+    option.value = entry.id;
+    select.append(option);
+  }
+  $('widget-copy-label').textContent = select.options.length ? 'Choose a layout for ' + registry[widget.type].title + '.' : 'Create a layout without this widget to copy it there.';
+  select.hidden = !select.options.length;
+  $('widget-copy-submit').disabled = !select.options.length;
+  $('widget-copy-dialog').showModal();
+}
+$('widget-copy-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const target = state.layouts.find((entry) => entry.id === $('widget-copy-layout').value);
+  if (!target || !copySource || target.widgets.some((entry) => entry.type === copySource.type)) return;
+  const copy = structuredClone(copySource);
+  copy.id = uid();
+  delete copy.groupId;
+  target.widgets.push(copy);
+  save();
+  $('widget-copy-dialog').close();
+  report(registry[copy.type].title + ' copied to ' + target.name);
+});
+$('widget-copy-cancel').addEventListener('click', () => $('widget-copy-dialog').close());
+
 function widgetAction(action, card, widget, event) {
+  if (action === 'copy-layout') return openWidgetCopy(widget);
   if (action === 'hide-title') {
     widget.titleHidden = !widget.titleHidden;
     clearPeek(card);
@@ -333,7 +439,7 @@ function widgetAction(action, card, widget, event) {
     syncWidget(card, widget);
     if (action === 'hide-title' && widget.titleHidden && event.detail) {
       pointerPosition = { x: event.clientX, y: event.clientY };
-      armPeek(card, widget);
+      updateTitleHover(pointerPosition);
     }
     if (!widget.minimized) refreshVisibleFeeds();
   }
@@ -352,10 +458,11 @@ function createCard(widget) {
   icon.setAttribute('aria-hidden', 'true');
   title.append(icon, node('span', '', definition.title));
   const controls = node('div', 'widget-controls');
-  for (const [action, symbol] of [['reset-zoom', '100%'], ['hide-title', '◌'], ['lock', '🔓︎'], ['minimize', '−'], ['close', '×']]) {
+  for (const [action, symbol] of [['reset-zoom', '100%'], ['hide-title', '◌'], ['lock', '🔓︎'], ['minimize', '−'], ['copy-layout', '⧉'], ['close', '×']]) {
     const control = button(symbol, 'icon-button');
     control.dataset.widgetAction = action;
     if (action === 'close') labelButton(control, 'Close widget');
+    if (action === 'copy-layout') labelButton(control, 'Copy widget to another layout');
     control.addEventListener('click', (event) => widgetAction(action, card, widget, event));
     controls.append(control);
   }
@@ -372,9 +479,15 @@ function createCard(widget) {
   const reveal = node('div', 'title-reveal');
   reveal.setAttribute('aria-hidden', 'true');
   const content = node('div', 'widget-content');
-  const grip = node('div', 'resize-grip');
-  grip.setAttribute('aria-hidden', 'true');
-  card.append(content, reveal, grip);
+  const grips = ['n','ne','e','se','s','sw','w','nw'].map((edge) => {
+    const grip = node('div', 'resize-grip');
+    grip.dataset.edge = edge;
+    grip.setAttribute('aria-hidden', 'true');
+    grip.addEventListener('pointerdown', (event) => startGesture(event, card, widget, 'resize'));
+    grip.addEventListener('lostpointercapture', finishGesture);
+    return grip;
+  });
+  card.append(content, reveal, ...grips);
   card.prepend(titlebar);
   card.addEventListener('pointerdown', () => bringForward(card));
   content.addEventListener('wheel', (event) => {
@@ -390,8 +503,7 @@ function createCard(widget) {
   titlebar.addEventListener('pointerdown', (event) => {
     if (!event.target.closest('button')) startGesture(event, card, widget, 'drag');
   });
-  grip.addEventListener('pointerdown', (event) => startGesture(event, card, widget, 'resize'));
-  for (const handle of [titlebar, grip]) handle.addEventListener('lostpointercapture', finishGesture);
+  titlebar.addEventListener('lostpointercapture', finishGesture);
   renderContent(content, widget);
   syncWidget(card, widget);
   return card;
@@ -513,7 +625,7 @@ function startGesture(event, card, widget, mode, activeWidget = widget) {
   if (mode !== 'tab') event.preventDefault();
   const handle = event.currentTarget;
   gesture = {
-    card, widget, activeWidget, mode, handle, pointer: event.pointerId,
+    card, widget, activeWidget, mode, handle, edge: handle.dataset.edge, pointer: event.pointerId,
     startX: event.clientX, startY: event.clientY, original: geometry(activeWidget), saved: { x: widget.x, y: widget.y, width: widget.width, height: widget.height }, changed: false,
   };
   handle.setPointerCapture(event.pointerId);
@@ -524,6 +636,7 @@ function startGesture(event, card, widget, mode, activeWidget = widget) {
     card.classList.add('resizing');
   } else if (mode === 'drag') {
     card.classList.add('dragging');
+    triggerEffect('drag-start', event, undefined, card);
   }
 }
 
@@ -577,7 +690,6 @@ function moveGesture(event) {
     gesture.ghost.style.left = `${point.x}px`;
     gesture.ghost.style.top = `${point.y}px`;
     highlightGroupTarget(gesture, pointerPosition);
-    triggerEffect('drag', event);
     return;
   }
   if (mode === 'drag') {
@@ -585,13 +697,15 @@ function moveGesture(event) {
     widget.y = original.y + dy;
     highlightGroupTarget(gesture, pointerPosition);
   } else {
-    widget.x = original.x;
-    widget.y = original.y;
-    widget.width = Math.max(172, original.width + dx);
-    widget.height = Math.max(116, original.height + dy);
+    const edge = gesture.edge || 'se';
+    const left = edge.includes('w') ? Math.min(dx, original.width - 172) : 0;
+    const top = edge.includes('n') ? Math.min(dy, original.height - 116) : 0;
+    widget.x = original.x + left;
+    widget.y = original.y + top;
+    widget.width = edge.includes('e') ? Math.max(172, original.width + dx) : original.width - left;
+    widget.height = edge.includes('s') ? Math.max(116, original.height + dy) : original.height - top;
   }
   applyGeometry(card, widget);
-  triggerEffect(mode, event);
 }
 
 function finishGesture(event) {
@@ -605,6 +719,7 @@ function finishGesture(event) {
   current.target?.card.classList.remove('group-target');
   current.ghost?.remove();
   card.classList.remove('dragging', 'resizing');
+  if (mode === 'drag' && event?.type === 'pointerup') triggerEffect('drag-end', event, undefined, card);
   clearPeek(card);
   if (mode === 'resize') card.revealBlocked = overTitleArea(card, pointerPosition);
   if (!changed) return;
@@ -637,20 +752,29 @@ const weatherCode = new Map([
   [82, 'Heavy showers'], [85, 'Snow showers'], [86, 'Snow showers'], [95, 'Thunderstorm'], [96, 'Thunderstorm with hail'], [99, 'Thunderstorm with hail'],
 ]);
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-const localClock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-const localDate = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const updateClock = () => {
+const clockZones = [...new Set([timeZone, 'UTC', ...Intl.supportedValuesOf('timeZone')])];
+const clockFormats = new Map();
+function formatClock(zone, now) {
+  if (!clockFormats.has(zone)) clockFormats.set(zone, {
+    time: new Intl.DateTimeFormat('en-US', { timeZone:zone, hour:'numeric', minute:'2-digit', second:'2-digit' }),
+    date: new Intl.DateTimeFormat('en-US', { timeZone:zone, weekday:'long', month:'long', day:'numeric', year:'numeric' }),
+  });
+  const pair = clockFormats.get(zone);
+  return { time:pair.time.format(now), date:pair.date.format(now) };
+}
+function updateClock() {
   const now = new Date();
   const selection = window.getSelection();
-  const time = localClock.format(now);
-  const date = localDate.format(now);
-  for (const element of workspace.querySelectorAll('.clock-time,.clock-date')) {
-    if (selection && !selection.isCollapsed && selection.containsNode(element, true)) continue;
-    const value = element.classList.contains('clock-time') ? time : date;
-    if (element.textContent !== value) element.textContent = value;
+  for (const content of workspace.querySelectorAll('.clock-content')) {
+    const values = formatClock(content.dataset.timeZone || timeZone, now);
+    for (const kind of ['time','date']) {
+      const element = content.querySelector('.clock-' + kind);
+      if (selection && !selection.isCollapsed && selection.containsNode(element, true)) continue;
+      if (element.textContent !== values[kind]) element.textContent = values[kind];
+    }
   }
-};
+}
 const available = (value, suffix = '') => Number.isFinite(value) ? `${Math.round(value)}${suffix}` : '—';
 const daylight = (value) => typeof value === 'string' && value.includes('T') ? value.split('T')[1].slice(0, 5) : '—';
 
@@ -668,9 +792,17 @@ function showWeather(target, data) {
   const current = data?.current;
   if (!current) throw new Error('Weather data unavailable');
   const daily = data.daily || {};
-  target.replaceChildren(
-    node('div', 'temp', available(current.temperature_2m, '°F')),
-    node('div', 'weather-summary', weatherCode.get(current.weather_code) || 'Current conditions'),
+  const code = current.weather_code;
+  const symbol = code <= 1 ? '☀' : code <= 48 ? '☁' : code >= 95 ? 'ϟ' : code >= 71 && code <= 77 || code >= 85 && code <= 86 ? '❄' : '☂';
+  const hero = node('div', 'weather-hero');
+  hero.dataset.condition = code <= 1 ? 'clear' : code >= 95 ? 'storm' : 'cloud';
+  const summary = node('div', 'weather-reading');
+  summary.append(node('div', 'temp', available(current.temperature_2m, '°F')),
+    node('div', 'weather-summary', weatherCode.get(code) || 'Current conditions'));
+  const condition = node('span', 'weather-symbol', symbol);
+  condition.setAttribute('aria-hidden', 'true');
+  hero.append(summary, condition);
+  target.replaceChildren(hero,
     metrics([
       ['Feels like', available(current.apparent_temperature, '°F')],
       ['Humidity', available(current.relative_humidity_2m, '%')],
@@ -775,12 +907,17 @@ function weatherSearch(content, widget, locationLabel, refresh) {
     input.value = '';
     save();
     refresh();
+    window.dispatchEvent(new Event('afterglow-weather-location'));
   });
 }
 
 function renderContent(content, widget) {
+  if (widget.type === 'crypto' && window.AfterglowCrypto) {
+    window.AfterglowCrypto.render(content, widget, { node, button, labelButton, api, friendlyError, save });
+    return;
+  }
   if (Object.hasOwn(extras?.registry ?? {}, widget.type)) {
-    extras.render(content, widget, { save, report, node, button, labelButton, api, getLayoutWidgets: () => layout().widgets });
+    extras.render(content, widget, { save, report, node, button, labelButton, api, openConnections: openSettings, getLayoutWidgets: () => layout().widgets });
     return;
   }
   if (widget.type === 'notes') {
@@ -788,16 +925,39 @@ function renderContent(content, widget) {
     notes.value = widget.note;
     notes.placeholder = 'Write a note…';
     notes.setAttribute('aria-label', 'Layout note');
+    const count = node('output', 'note-count');
+    const refreshCount = () => {
+      const words = notes.value.trim().match(/\S+/g)?.length || 0;
+      count.textContent = words + (words === 1 ? ' word' : ' words');
+    };
     notes.addEventListener('input', () => {
       widget.note = notes.value;
+      refreshCount();
       save();
     });
-    content.append(notes);
+    refreshCount();
+    content.classList.add('notes-content');
+    content.append(notes, count);
     return;
   }
   if (widget.type === 'clock') {
     content.classList.add('clock-content');
-    content.append(node('div', 'widget-caption', timeZone), node('div', 'clock-time', localClock.format(new Date())), node('div', 'clock-date', localDate.format(new Date())));
+    const zone = node('select', 'clock-zone');
+    zone.setAttribute('aria-label', 'Clock time zone');
+    for (const name of clockZones) {
+      const option = node('option', '', name.replaceAll('_', ' '));
+      option.value = name;
+      zone.append(option);
+    }
+    zone.value = clockZones.includes(widget.clockZone) ? widget.clockZone : timeZone;
+    content.dataset.timeZone = zone.value;
+    zone.addEventListener('change', () => {
+      content.dataset.timeZone = widget.clockZone = zone.value;
+      updateClock();
+      save();
+    });
+    const initial = formatClock(zone.value, new Date());
+    content.append(zone, node('div', 'clock-time', initial.time), node('div', 'clock-date', initial.date));
     return;
   }
   const weather = widget.type === 'weather';
@@ -807,6 +967,21 @@ function renderContent(content, widget) {
   const refreshButton = button('↻', 'icon-button');
   labelButton(refreshButton, 'Refresh widget data');
   heading.append(locationLabel, refreshButton);
+  if (weather) {
+    const openMap = button('Map');
+    openMap.addEventListener('click', (event) => {
+      const map = layout().widgets.find((entry) => entry.type === 'weathermap');
+      if (!map) addWidget('weathermap', event);
+      else {
+        map.minimized = false;
+        if (map.groupId) groups?.activate(layout(), map);
+        drawWidgets();
+        bringForward(cards.get(map.id));
+        save();
+      }
+    });
+    heading.append(openMap);
+  }
   const result = node('div');
   const error = node('p', 'widget-error');
   error.hidden = true;
@@ -893,6 +1068,7 @@ function syncSettings() {
   $('widget-padding').value = appearance.padding;
   $('padding-value').value = `${appearance.padding} px`;
   $('widget-glow').value = appearance.glow;
+  $('widget-motion').value = appearance.motion;
   $('glow-value').value = `${appearance.glow}%`;
   document.body.style.setProperty('--widget-padding', `${appearance.padding}px`);
   document.body.style.setProperty('--widget-glow', `${appearance.glow * .45}px`);
@@ -968,11 +1144,20 @@ $('layout-cancel').addEventListener('click', () => $('layout-dialog').close());
 $('layout-form').addEventListener('submit', submitLayout);
 $('widget-add').addEventListener('click', () => toggleMenu());
 $('empty-add').addEventListener('click', () => toggleMenu(true));
-$('settings-open').addEventListener('click', () => {
+function openSettings(connection) {
   toggleMenu(false);
   syncShortcut();
   $('settings').showModal();
-});
+  window.AfterglowLocalWidgets.mountConnections($('local-connections'), { node, button, api }, connection);
+  if (connection) {
+    const section = [...$('local-connections').children].find((child) => child.dataset.service === connection);
+    const summary = section?.querySelector('summary');
+    summary?.focus({ preventScroll: true });
+    (section || $('connections-section')).scrollIntoView({ block: 'start' });
+  }
+}
+$('settings-open').addEventListener('click', () => openSettings());
+$('settings-connections').addEventListener('click', () => $('connections-section').scrollIntoView({ block: 'start' }));
 $('settings-close').addEventListener('click', () => $('settings').close());
 $('background-type').addEventListener('change', (event) => updateBackground({ type: event.target.value }));
 $('background-color').addEventListener('input', (event) => updateBackground({ type: 'color', color: event.target.value }));
@@ -984,6 +1169,11 @@ for (const [input, property] of [['widget-padding', 'padding'], ['widget-glow', 
     save();
   });
 }
+$('widget-motion').addEventListener('change', (event) => {
+  state.widgetAppearance.motion = event.target.value;
+  if (event.target.value === 'off') effects.clear();
+  save();
+});
 $('widget-material').addEventListener('change', (event) => {
   state.widgetAppearance.material = event.target.value;
   syncSettings();
@@ -1004,6 +1194,15 @@ document.addEventListener('keydown', (event) => {
     $('widget-add').focus();
   }
 });
+window.addEventListener('pointerdown', (event) => { pressedPointers.add(event.pointerId); lastInteraction = performance.now(); }, true);
+function endTitleInteraction(event) {
+  pressedPointers.delete(event.pointerId);
+  lastInteraction = performance.now();
+}
+window.addEventListener('pointerup', endTitleInteraction, true);
+window.addEventListener('pointercancel', endTitleInteraction, true);
+window.addEventListener('keydown', () => { lastInteraction = performance.now(); });
+window.addEventListener('wheel', () => { lastInteraction = performance.now(); }, {passive:true});
 document.addEventListener('pointerdown', (event) => {
   if (!event.target.closest('#widget-menu,#widget-add,#empty-add')) toggleMenu(false);
 });
@@ -1018,56 +1217,42 @@ window.addEventListener('pointerup', (event) => {
 window.addEventListener('pointercancel', finishGesture);
 window.addEventListener('blur', () => {
   finishGesture();
+  pressedPointers.clear();
   pointerPosition = undefined;
   for (const card of cards.values()) clearPeek(card);
 });
-function clearExitedTitleAreas() {
-  if (gesture || camera.panning) return;
-  for (const card of cards.values()) {
-    if (!card.revealBlocked && !card.peekTimer && !card.classList.contains('title-peek')) continue;
-    if (overTitleArea(card, pointerPosition)) continue;
-    clearPeek(card);
-    card.revealBlocked = false;
-  }
-}
+let mouseUpdatedAt = -Infinity;
 function trackMouse(event) {
   if (event.pointerType === 'touch') return;
   pointerPosition = { x: event.clientX, y: event.clientY };
-  clearExitedTitleAreas();
+  mouseUpdatedAt = performance.now();
+  updateTitleHover(pointerPosition);
 }
 window.addEventListener('mousemove', trackMouse, true);
 window.addEventListener('mouseout', (event) => {
   if (event.relatedTarget) return;
   pointerPosition = undefined;
-  clearExitedTitleAreas();
+  mouseUpdatedAt = performance.now();
+  updateTitleHover(undefined);
 });
 let samplingPointer = false;
 setInterval(async () => {
-  if (samplingPointer || document.hidden || gesture || camera.panning) return;
-  const hidden = layout().widgets.filter((widget) => widget.titleHidden && !widget.minimized && !cards.get(widget.id)?.inert);
-  if (!hidden.length) return;
-  if (api?.getPointerPosition) {
+  if (samplingPointer || document.hidden || gesture || camera.panning || !cards.size) return;
+  let point = pointerPosition;
+  if (api?.getPointerPosition && !hoveredWidget(point) && performance.now() - mouseUpdatedAt > 180) {
     samplingPointer = true;
+    const lastMouse = mouseUpdatedAt;
     try {
-      pointerPosition = (await api.getPointerPosition()) ?? undefined;
+      const sampled = await api.getPointerPosition();
+      point = lastMouse === mouseUpdatedAt ? sampled ?? pointerPosition : pointerPosition;
     } catch {
-      // DOM mouse coordinates remain available when native sampling fails.
+      // The direct reveal control and DOM input still work if native sampling fails.
     } finally {
       samplingPointer = false;
     }
   }
-  if (gesture || camera.panning || document.hidden) return;
-  for (const widget of hidden) {
-    const card = cards.get(widget.id);
-    if (!card) continue;
-    if (overTitleArea(card, pointerPosition)) {
-      armPeek(card, widget);
-    } else {
-      clearPeek(card);
-      card.revealBlocked = false;
-    }
-  }
-}, 65);
+  updateTitleHover(point);
+}, 60);
 
 syncSettings();
 drawLayouts();

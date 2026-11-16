@@ -10,10 +10,6 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture) =>
 
   function draw() {
     scene.style.transform = `translate3d(${x}px,${y}px,0) scale(${scale})`;
-    workspace.style.setProperty('--grid-x', `${x}px`);
-    workspace.style.setProperty('--grid-y', `${y}px`);
-    // Keep the grid legible when the view crosses a power of two.
-    workspace.style.setProperty('--grid-size', `${32 * scale / 2 ** Math.floor(Math.log2(scale))}px`);
     reset.textContent = `${+(scale * 100).toPrecision(3)}%`;
   }
 

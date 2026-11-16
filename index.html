@@ -7,16 +7,33 @@
   <title>Afterglow Overlay</title>
   <link rel="stylesheet" href="overlay.css">
   <link rel="stylesheet" href="extras.css">
+  <link rel="stylesheet" href="quake-globe.css">
+  <link rel="stylesheet" href="lifx-room.css">
+  <link rel="stylesheet" href="crypto-widget.css">
+  <link rel="stylesheet" href="lan-widgets.css">
   <script defer src="groups.js"></script>
+  <script defer src="zwave-widget.js"></script>
+  <script defer src="local-widgets.js"></script>
+  <script defer src="quake-land.js"></script>
+  <script defer src="map-boundaries.js"></script>
+  <script defer src="quake-globe.js"></script>
+  <script defer src="public-widgets.js"></script>
+  <script defer src="map-feed-widgets.js"></script>
+  <script defer src="lifx-room.js"></script>
+  <script defer src="space-widget.js"></script>
+  <script defer src="air-traffic.js"></script>
+  <script defer src="file-browser.js"></script>
   <script defer src="extras.js"></script>
+  <script defer src="seismic-ripple.js"></script>
   <script defer src="effects.js"></script>
   <script defer src="canvas.js"></script>
+  <script defer src="crypto-widget.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body data-theme="nord">
   <div id="backdrop" aria-hidden="true"></div>
   <header class="overlay-bar">
-    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow</strong></div></div>
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow <span class="build-version">1.4.0</span></strong></div></div>
     <nav class="layouts" aria-label="Layouts">
       <div id="layout-tabs" role="tablist" aria-label="Layouts"></div>
       <div class="layout-actions">
@@ -37,9 +54,9 @@
     <div id="empty"><span class="empty-icon" aria-hidden="true">◈</span><h1>Build this layout</h1><p>Add the widgets you want to see here.</p><button class="primary" type="button" id="empty-add">＋ Add a widget</button></div>
   </main>
   <div id="status" class="visually-hidden" role="status"></div>
-  <section id="widget-menu" class="popout" aria-label="Add widgets" hidden><h2>Widget library</h2><div id="widget-options"></div></section>
+  <section id="widget-menu" class="popout" aria-label="Add widgets" hidden><div class="catalog-header"><h2>Widget library</h2><input id="widget-search" type="search" aria-label="Search widgets" placeholder="Search widgets"></div><div id="widget-options"></div></section>
   <dialog id="settings" class="panel">
-    <header class="dialog-header"><div><h2>Settings</h2><p>Appearance and overlay controls</p></div><button id="settings-close" type="button" class="icon-button" aria-label="Close settings">×</button></header>
+    <header class="dialog-header"><div><h2>Settings</h2><button type="button" id="settings-connections">Connections</button></div><button id="settings-close" type="button" class="icon-button" aria-label="Close settings">×</button></header>
     <div class="settings-body">
       <fieldset><legend>Theme</legend><div id="theme-options" class="theme-options"></div></fieldset>
       <fieldset><legend>Background</legend>
@@ -48,6 +65,8 @@
         <label class="setting-row" for="background-opacity">Opacity <input type="range" id="background-opacity" min="0" max="100" step="1"><output id="opacity-value"></output></label>
       </fieldset>
       <fieldset><legend>Widgets</legend><label class="setting-row"><span>Material</span><select id="widget-material"><option value="tinted">Tinted glass</option><option value="clear">Clear glass</option><option value="frosted">Frosted glass</option></select></label><div class="setting-row"><button id="restore-titles" type="button">Restore all title bars in this layout</button></div><label class="setting-row"><span>Content padding</span><input type="range" id="widget-padding" min="0" max="32" step="1"><output id="padding-value"></output></label><label class="setting-row"><span>Glow</span><input type="range" id="widget-glow" min="0" max="100" step="1"><output id="glow-value"></output></label></fieldset>
+      <fieldset><legend>Background motion</legend><label>Intensity<select id="widget-motion"><option value="full">Full</option><option value="soft">Soft</option><option value="off">Off</option></select></label></fieldset>
+      <fieldset id="connections-section"><legend>Connections</legend><div id="local-connections"></div></fieldset>
       <fieldset><legend>Overlay shortcut</legend><form id="shortcut-form"><div class="setting-row"><input id="shortcut-input" aria-label="Shortcut" placeholder="Shift+Tab" required><button type="submit">Save</button></div><p id="shortcut-error" role="status"></p></form></fieldset>
     </div>
   </dialog>
@@ -55,6 +74,12 @@
     <form id="layout-form">
       <header class="dialog-header"><h2 id="layout-dialog-title">New layout</h2><button class="icon-button" id="layout-cancel" type="button" aria-label="Cancel">×</button></header>
       <div class="settings-body"><label id="layout-name-field">Layout name<input id="layout-name" maxlength="36"></label><p id="layout-confirm-text" hidden></p><button type="submit" class="primary" id="layout-submit">Create layout</button></div>
+    </form>
+  </dialog>
+  <dialog id="widget-copy-dialog" class="panel compact">
+    <form id="widget-copy-form">
+      <header class="dialog-header"><h2>Copy widget</h2><button class="icon-button" id="widget-copy-cancel" type="button" aria-label="Cancel">×</button></header>
+      <div class="settings-body"><p id="widget-copy-label"></p><select id="widget-copy-layout" aria-label="Destination layout"></select><button type="submit" id="widget-copy-submit" class="primary">Copy to layout</button></div>
     </form>
   </dialog>
 </body>

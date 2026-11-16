@@ -2,8 +2,15 @@
 
 window.AfterglowExtras = (() => {
   const registry = {
+    ...window.AfterglowLocalWidgets.registry,
+    ...window.AfterglowPublicWidgets.registry,
+    ...window.AfterglowLifxRoom.registry,
+    ...window.AfterglowMapFeeds.registry,
+    space: window.AfterglowSpace.definition,
+    filebrowser: window.AfterglowFileBrowser.definition,
+    airtraffic: window.AfterglowAirTraffic.definition,
     briefing: { title: 'Briefing', icon: '◈', caption: 'The next task, event, and local conditions', width: 336, height: 245 },
-    system: { title: 'System Monitor', icon: '⌁', caption: 'Live CPU and memory load, plus uptime', width: 313, height: 235 },
+    system: { title: 'System Monitor', icon: '⌁', caption: 'Live CPU, memory, and Windows GPU load', width: 405, height: 240 },
     focus: { title: 'Focus Timer', icon: '◎', caption: '25-minute focus and 5-minute breaks', width: 275, height: 245 },
     stopwatch: { title: 'Stopwatch', icon: '◴', caption: 'Time and record laps', width: 258, height: 190 },
     calendar: { title: 'Calendar', icon: '▦', caption: 'Month view and Google Calendar events', width: 330, height: 345 },
@@ -18,7 +25,24 @@ window.AfterglowExtras = (() => {
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
 
-  function render(content, widget, { save, report, node, button, api, getLayoutWidgets = () => [] }) {
+  function render(content, widget, context) {
+    if (widget.type === 'filebrowser') return window.AfterglowFileBrowser.render(content, widget, context);
+    if (widget.type === 'airtraffic') return window.AfterglowAirTraffic.render(content, widget, context);
+    if (widget.type === 'space') return window.AfterglowSpace.render(content, widget, context);
+    if (Object.hasOwn(window.AfterglowLifxRoom.registry, widget.type)) {
+      window.AfterglowLifxRoom.render(content, widget, context);
+      return;
+    }
+    if (Object.hasOwn(window.AfterglowMapFeeds.registry, widget.type)) return window.AfterglowMapFeeds.render(content, widget, context);
+    if (Object.hasOwn(window.AfterglowPublicWidgets.registry, widget.type)) {
+      window.AfterglowPublicWidgets.render(content, widget, context);
+      return;
+    }
+    if (Object.hasOwn(window.AfterglowLocalWidgets.registry, widget.type)) {
+      window.AfterglowLocalWidgets.render(content, widget, context);
+      return;
+    }
+    const { save, report, node, button, api, getLayoutWidgets = () => [] } = context;
     const root = node('div', 'extra-widget');
     content.append(root);
     const state = widget.extra ??= {};
@@ -144,27 +168,82 @@ window.AfterglowExtras = (() => {
 
     if (widget.type === 'system') {
       const uptime = node('div', 'signal-label');
+      const gpuNote = node('div', 'signal-telemetry-note');
       const metric = (label) => {
         const block = node('div', 'signal-metric');
+        const title = node('span', 'signal-label', label);
         const output = node('strong', 'signal-number', '—');
         const meter = node('meter', 'signal-meter');
+        const values = [];
+        const svg = 'http://www.w3.org/2000/svg';
+        const chart = document.createElementNS(svg, 'svg');
+        const line = document.createElementNS(svg, 'polyline');
+        chart.setAttribute('class', 'signal-history');
+        chart.setAttribute('viewBox', '0 0 100 24');
+        chart.setAttribute('preserveAspectRatio', 'none');
+        chart.setAttribute('aria-hidden', 'true');
+        line.setAttribute('fill', 'none');
+        line.setAttribute('stroke', 'var(--accent)');
+        line.setAttribute('stroke-width', '1.4');
+        line.setAttribute('vector-effect', 'non-scaling-stroke');
+        chart.append(line);
         meter.min = 0;
         meter.max = 100;
         meter.setAttribute('aria-label', label);
-        block.append(node('span', 'signal-label', label), output, meter);
+        block.append(title, output, meter, chart);
         return {
           block,
+          rename(name) {
+            if (name === title.textContent) return;
+            title.textContent = name;
+            meter.setAttribute('aria-label', name);
+          },
           show(value) {
-            output.textContent = value == null ? '—' : value + '%';
+            const text = value == null ? '—' : value + '%';
+            if (output.textContent !== text) output.textContent = text;
             meter.value = value ?? 0;
+            if (!Number.isFinite(value)) return;
+            values.push(value);
+            if (values.length > 30) values.shift();
+            const points = values.map((mark, index) =>
+              (29 - values.length + index + 1) * 100 / 29 + ',' + (23 - mark * .22));
+            line.setAttribute('points', points.join(' '));
           },
         };
       };
       const cpu = metric('CPU load');
       const ram = metric('Memory used');
+      const gpuCards = new Map();
       const metrics = node('div', 'signal-metrics');
       metrics.append(cpu.block, ram.block);
-      root.append(metrics, uptime);
+      root.append(metrics, uptime, gpuNote);
+      const showGpu = ({ status, adapters } = { status: 'unavailable', adapters: [] }) => {
+        const visible = adapters.length ? adapters : [{ id: 'pending', load: null }];
+        for (const [id, card] of gpuCards) {
+          if (visible.some((adapter) => adapter.id === id)) continue;
+          card.block.remove();
+          gpuCards.delete(id);
+        }
+        visible.forEach((adapter, index) => {
+          const name = visible.length > 1 ? 'GPU ' + (index + 1) : 'GPU';
+          let card = gpuCards.get(adapter.id);
+          if (!card) {
+            card = metric(name);
+            gpuCards.set(adapter.id, card);
+            metrics.append(card.block);
+          }
+          card.rename(name);
+          card.show(adapter.load);
+        });
+        const notes = {
+          ready: 'GPU · busiest engine per adapter',
+          sampling: 'GPU · reading Windows counters…',
+          unavailable: 'GPU counters unavailable',
+          unsupported: 'GPU counters require Windows',
+        };
+        const note = notes[status] || notes.unavailable;
+        if (gpuNote.textContent !== note) gpuNote.textContent = note;
+      };
       let updating = false;
       every(1200, async () => {
         if (updating) return;
@@ -173,12 +252,14 @@ window.AfterglowExtras = (() => {
           const reading = await api.fetchWidget('systemVitals');
           cpu.show(reading.cpu);
           ram.show(reading.memory);
+          showGpu(reading.gpu);
           const minutes = Math.floor(reading.uptime / 60);
           const hours = Math.floor(minutes / 60);
           uptime.textContent = 'Uptime · ' + hours + 'h ' + (minutes % 60) + 'm';
         } catch {
           cpu.show(null);
           ram.show(null);
+          showGpu();
           uptime.textContent = 'System readings unavailable';
         } finally {
           updating = false;
@@ -238,7 +319,14 @@ window.AfterglowExtras = (() => {
         display.textContent = time(elapsed());
         toggle.textContent = state.started ? 'Pause' : 'Start';
         lap.disabled = !state.started;
-        lapList.replaceChildren(...(state.laps || []).map((stamp) => node('li', '', time(stamp))));
+        const laps = state.laps || [];
+        const splits = laps.map((stamp, index) => stamp - (laps[index - 1] ?? state.lapBase ?? 0));
+        const fastest = Math.min(...splits);
+        lapList.replaceChildren(...laps.map((stamp, index) => {
+          const item = node('li', '', time(stamp) + ' · split ' + time(splits[index]));
+          if (laps.length > 1 && splits[index] === fastest) item.classList.add('fastest-lap');
+          return item;
+        }));
       };
       const run = () => {
         clearInterval(interval);
@@ -257,7 +345,8 @@ window.AfterglowExtras = (() => {
         run();
       });
       const lap = act('Lap', () => {
-        state.laps = [...(state.laps || []), elapsed()].slice(-100);
+        state.laps = [...(state.laps || []), elapsed()];
+        if (state.laps.length > 100) state.lapBase = state.laps.shift();
         save();
         draw();
       });
@@ -265,6 +354,7 @@ window.AfterglowExtras = (() => {
         delete state.started;
         state.elapsed = 0;
         state.laps = [];
+        delete state.lapBase;
         save();
         run();
       })), lapList);
@@ -277,8 +367,17 @@ window.AfterglowExtras = (() => {
       const list = node('ul');
       const input = field('New task');
       input.maxLength = 300;
+      const filter = node('select');
+      filter.setAttribute('aria-label', 'Filter tasks');
+      for (const label of ['All tasks','Open tasks','Completed tasks']) filter.append(node('option', '', label));
+      const summary = node('output', 'widget-caption');
+      filter.addEventListener('change', () => { state.taskFilter = filter.value; save(); draw(); });
+      filter.value = state.taskFilter || 'All tasks';
+      if (!filter.value) filter.value = 'All tasks';
       function draw() {
+        summary.textContent = items.filter((entry) => !entry.done).length + ' open · ' + items.length + ' total';
         list.replaceChildren(...items.map((entry, index) => {
+          if (filter.value === 'Open tasks' && entry.done || filter.value === 'Completed tasks' && !entry.done) return null;
           const item = node('li');
           const checkbox = node('input');
           checkbox.type = 'checkbox';
@@ -297,7 +396,7 @@ window.AfterglowExtras = (() => {
           remove.setAttribute('aria-label', 'Remove ' + entry.text);
           item.append(row(checkbox, node('span', entry.done ? 'completed' : '', entry.text), remove));
           return item;
-        }));
+        }).filter(Boolean));
       }
       root.append(form(input, 'Add', (value) => {
         if (!value || items.length >= 200) return;
@@ -305,7 +404,7 @@ window.AfterglowExtras = (() => {
         input.value = '';
         save();
         draw();
-      }), list);
+      }), row(filter, summary), list);
       draw();
       return;
     }
@@ -334,31 +433,16 @@ window.AfterglowExtras = (() => {
       };
       const header = row(act('‹', () => move(-1)), month, act('›', () => move(1)));
       header.classList.add('calendar-header');
-      const setup = node('details');
-      setup.append(node('summary', '', 'Connect Google Calendar'));
-      const id = field('Desktop OAuth client ID');
-      const secret = field('Desktop OAuth client secret');
-      secret.type = 'password';
-      const disconnect = act('Disconnect Google Calendar', async () => {
-        try {
-          await api.disconnectCalendar();
-          await sync();
-        } catch { status.textContent = 'Could not disconnect Google Calendar.'; }
-      });
       const refresh = act('Refresh events', () => sync());
+      const setup = act('Connection settings', () => context.openConnections?.('calendar'));
       async function sync() {
-        if (!api?.getCalendarStatus) {
-          setup.hidden = true;
-          return;
-        }
+        if (!api?.getCalendarStatus) return;
         try {
           const connection = await api.getCalendarStatus();
-          setup.hidden = connection.connected;
-          disconnect.hidden = !connection.connected;
           refresh.hidden = !connection.connected;
           events.replaceChildren();
           if (!connection.connected) {
-            status.textContent = '';
+            status.textContent = 'Connect Google Calendar in Settings to sync events.';
             return;
           }
           const upcoming = await api.fetchWidget('calendar');
@@ -371,20 +455,13 @@ window.AfterglowExtras = (() => {
           status.textContent = 'Calendar could not sync. Try refreshing or reconnecting.';
         }
       }
-      const connect = act('Sign in with Google', async () => {
-        connect.disabled = true;
-        status.textContent = 'Finish signing in in your browser.';
-        try {
-          await api.connectCalendar({ clientId: id.value.trim(), clientSecret: secret.value.trim() });
-          secret.value = '';
-          await sync();
-        } catch {
-          status.textContent = 'Could not connect. Check the Desktop OAuth client and Google account access.';
-        } finally { connect.disabled = false; }
-      });
-      setup.append(row(id), row(secret), connect);
-      disconnect.hidden = refresh.hidden = true;
-      root.append(header, grid, setup, row(refresh, disconnect), status, events);
+      const onConnection = (event) => {
+        if (!root.isConnected) window.removeEventListener('afterglow-connection', onConnection);
+        else if (event.detail === 'calendar') void sync();
+      };
+      window.addEventListener('afterglow-connection', onConnection);
+      refresh.hidden = true;
+      root.append(header, grid, row(refresh, setup), status, events);
       draw();
       void sync();
       return;
