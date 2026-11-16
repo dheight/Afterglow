@@ -69,3 +69,14 @@
 - Added per-widget copy to a different layout.
 - Expanded the daily-use widgets with time zones, note counts, task filters, and fastest-lap highlighting. Crypto also has a local watchlist.
 - Added Space with a live ISS position feed, launch schedule and countdowns, and time-stamped satellite orbital elements.
+
+
+## 16 November 2026 · map, titlebar, LIFX persistence and performance
+
+- Reworked Earthquakes to use the globe as the widget surface, removed the event list, and moved selected-event details onto a clickable map overlay. The globe recenters on a newly latest feed event. USGS depth is included in the event data.
+- Added a direct Ctrl-click handler on widget titlebars to fit one widget with Ctrl + left click and fit the layout with Ctrl + right click.
+- Added per-layout snapshots for widget `extra` settings. Closing a configured widget keeps its settings available when it is added again; this includes LIFX fixture placement and room dimensions.
+- Added saved LIFX room zoom controls, with a larger default view.
+- Screen sync now samples at 160 ms, spreads light commands across the cycle, and refreshes the powered-light inventory every 1.5 seconds instead of on every sample. This is intended to reduce command bursts and UI/network load while keeping updates responsive.
+- Fixed flex sizing so the earthquake globe can fill the map widget area.
+- Source changes committed directly to `main`. The local checkout is not mounted here; Windows runtime validation is pending. No build was produced.
