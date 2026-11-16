@@ -1,7 +1,8 @@
 'use strict'
 
 const LIMIT = 16
-const TICK_MS = 100
+const TICK_MS = 160
+const POWER_REFRESH_MS = 1500
 const THUMBNAIL = { width: 96, height: 54 }
 const MODES = new Set(['screen', 'aurora', 'pulse', 'chase', 'dusk', 'audio'])
 const lampId = /^[a-f0-9]{12}$/
@@ -100,9 +101,13 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, chroma, now = Dat
         return
       }
       const lifxFixtures = session.fixtures.filter(({ id }) => id !== MONSTER_ID)
-      const lights = lifxFixtures.length ? (await lifx.lights()).lights : []
-      if (active !== session) return
-      const powered = new Set(lights.filter((entry) => entry.power).map(({ id }) => id))
+      if (lifxFixtures.length && now() - session.lightsAt >= POWER_REFRESH_MS) {
+        const result = await lifx.lights()
+        if (active !== session) return
+        session.lights = result.lights || []
+        session.lightsAt = now()
+      }
+      const powered = new Set((session.lights || []).filter((entry) => entry.power).map(({ id }) => id))
       const eligible = lifxFixtures.filter(({ id }) => powered.has(id))
       session.updating = eligible.length + (session.monster ? 1 : 0)
       let image
@@ -114,27 +119,28 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, chroma, now = Dat
       }
       if (active !== session) return
       const elapsed = (now() - session.started) / 1000 * session.tempo
-      const commands = eligible.flatMap((fixture) => {
+      const commands = []
+      for (const fixture of eligible) {
         const next = image ? sampleZone(image, fixture.x, 1 - fixture.z)
           : sceneColor(session.mode, fixture, elapsed, session.bands)
         const previous = session.colors.get(fixture.id)
         // Dark or nearly gray samples have no stable hue.
         if (next.saturation < 9 && previous) next.hue = previous.hue
+        let offset = 0
         if (previous) {
-          const offset = ((next.hue - previous.hue + 540) % 360) - 180
+          offset = ((next.hue - previous.hue + 540) % 360) - 180
           next.hue = wrapHue(previous.hue + offset * .8)
           next.saturation = previous.saturation + (next.saturation - previous.saturation) * .8
           next.brightness = previous.brightness + (next.brightness - previous.brightness) * .8
           if (Math.abs(offset) < 3 && Math.abs(previous.saturation - next.saturation) < 2 &&
-              Math.abs(previous.brightness - next.brightness) < 2) return []
+              Math.abs(previous.brightness - next.brightness) < 2) continue
         }
-        return [Promise.resolve().then(() => {
-          if (active !== session) return
-          return lifx.setLight({ id: fixture.id, brightness: clamp(next.brightness * session.strength, session.minimum, session.strength * 100),
-            color: { hue: next.hue, saturation: next.saturation } })
-            .then(() => session.colors.set(fixture.id, next))
-        })]
-      })
+        commands.push(() => lifx.setLight({
+          id: fixture.id,
+          brightness: clamp(next.brightness * session.strength, session.minimum, session.strength * 100),
+          color: { hue: next.hue, saturation: next.saturation },
+        }).then(() => session.colors.set(fixture.id, next)))
+      }
       if (session.monster) {
         const neonColors = Array.from({ length: 5 }, (_, index) => {
           const fixture = { x: (index + .5) / 5, y: .5, z: .5 }
@@ -152,12 +158,15 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, chroma, now = Dat
           session.colors.set(key, next)
           return { ...next, brightness: clamp(next.brightness * session.strength, session.minimum, session.strength * 100) }
         })
-        commands.push(Promise.resolve().then(() => {
-          if (active !== session) return
-          return chroma.setColors(neonColors)
-        }))
+        commands.push(() => chroma.setColors(neonColors))
       }
-      const results = await Promise.allSettled(commands)
+      const spread = Math.min(120, TICK_MS * .75)
+      const results = await Promise.allSettled(commands.map(async (command, index) => {
+        const delay = commands.length > 1 ? Math.round(spread * index / (commands.length - 1)) : 0
+        if (delay) await new Promise((resolve) => schedule(resolve, delay))
+        if (active !== session) return
+        return command()
+      }))
       if (active === session) lastError = results.some((item) => item.status === 'rejected') ? 'Some room lights did not respond. Check the Monster Smart and Chroma apps.' : ''
     } catch (error) {
       if (active === session) {
@@ -188,7 +197,7 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, chroma, now = Dat
     stop()
     lastError = ''
     active = { roomId, mode, displayId, fixtures: [...unique.values()], monster: unique.has(MONSTER_ID), strength, minimum, tempo,
-      started: now(), audioAt: now(), bands: [0, 0, 0], updating: 0, colors: new Map() }
+      started: now(), audioAt: now(), lightsAt: -Infinity, lights: [], bands: [0, 0, 0], updating: 0, colors: new Map() }
     queue(active)
     return status()
   }
