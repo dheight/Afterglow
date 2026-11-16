@@ -31,7 +31,7 @@ window.AfterglowLifxRoom = (() => {
   function render(content, widget, { node, button, save, api }) {
     const state = widget.extra ??= {};
     const fixtures = state.fixtures ??= {};
-    const dimensions = state.dimensions ??= { x: 4, y: 5, z: 2.5 };
+    const dimensions = state.dimensions ??= { x: 8, y: 4, z: 2.5 };
     state.mode = Object.hasOwn(modes, state.mode) ? state.mode : 'aurora';
     const room = node('section', 'lifx-room');
     content.append(room);
@@ -52,6 +52,22 @@ window.AfterglowLifxRoom = (() => {
 
     const canvas = node('canvas', 'lifx-room-map');
     canvas.tabIndex = 0;
+    const viewSize = node('input');
+    viewSize.type = 'range';
+    viewSize.min = '132';
+    viewSize.max = '400';
+    viewSize.step = '8';
+    viewSize.value = String(clamp(state.viewHeight ?? 208, 132, 400));
+    canvas.style.height = viewSize.value + 'px';
+    viewSize.setAttribute('aria-label', 'Room view height');
+    const viewSizeLabel = node('label', 'lifx-room-slider');
+    const viewSizeOutput = node('output', '', viewSize.value + ' px');
+    viewSizeLabel.append(node('span', '', 'Room view size'), viewSize, viewSizeOutput);
+    viewSize.addEventListener('input', () => {
+      canvas.style.height = viewSize.value + 'px';
+      viewSizeOutput.textContent = viewSize.value + ' px';
+    });
+    viewSize.addEventListener('change', () => { state.viewHeight = Number(viewSize.value); save(); });
     canvas.setAttribute('aria-label', 'Room model. Drag or use arrow keys to rotate.');
     const plan = node('select');
     plan.setAttribute('aria-label', 'Room floor plan');
@@ -164,7 +180,7 @@ window.AfterglowLifxRoom = (() => {
     }
     dimensionEditor.append(dimensionForm);
     bar.append(mode, tempo, startBtn, stopBtn);
-    room.append(status, plan, canvas, mapTools, dimensionEditor, discoverBtn, points, axes, bar, display, audio, intensityLabel, minimumLabel);
+    room.append(status, plan, canvas, mapTools, viewSizeLabel, dimensionEditor, discoverBtn, points, axes, bar, display, audio, intensityLabel, minimumLabel);
 
     function line(ctx, a, b) {
       ctx.beginPath();
