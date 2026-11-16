@@ -191,7 +191,7 @@ function createLifx({ socketFactory = createSocket, readInterfaces = networkInte
       payload.writeUInt16LE(Math.round(updated.saturation * 65535 / 100), 3)
       payload.writeUInt16LE(Math.round(updated.brightness * 65535 / 100), 5)
       payload.writeUInt16LE(updated.kelvin, 7)
-      payload.writeUInt32LE(250, 9)
+      payload.writeUInt32LE(80, 9)
       commands.push({ type: 102, payload, state: {
         ...previous, hue: updated.hue, saturation: updated.saturation, brightness: updated.brightness, kelvin: updated.kelvin,
       } })
