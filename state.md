@@ -120,3 +120,16 @@ Only the listed owner edits a file while work is active. QA sends bugs to the co
 | T40 | Review outstanding data feeds, including freight rail activity near Boardman, and add sources where usable live data exists | Outstanding |
 
 The latest source edits are committed directly on `main`. This session has no local build or test runner, so the edits above are not yet runtime-verified. The Windows build remains unchanged.
+
+
+## Follow-up work · 16 November 2026
+
+| ID | Request | Status |
+| --- | --- | --- |
+| T41 | Make Earthquakes map dominant, remove the event list, and reveal event details on marker click | Implemented in source; verify layout and hit targets in the Windows app |
+| B10 | Make Ctrl + left/right click work on visible widget titlebars as well as widget bodies | Added direct titlebar event handling; verify with the actual Windows app |
+| T42 | Preserve widget settings when closed and restored, including LIFX room placements | Added per-layout config snapshots and restore on re-add; runtime verification pending |
+| T43 | Add persistent zoom controls to the LIFX apartment floorplan | Implemented in source; visual verification pending |
+| T44 | Reduce screen-sync stutter by spacing per-light commands and reducing repeated LAN discovery | Uses 160 ms sampling, staggered writes, and a 1.5 s powered-device cache; measure smoothness and latency on target hardware |
+
+The source is being updated directly on the repository's `main` branch. The local project workspace is not mounted in this session, so source edits are not runtime-tested here. No build has been made.
