@@ -75,8 +75,12 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture, on
     workspace.contains(document.elementFromPoint(event.clientX, event.clientY));
   window.addEventListener('mousedown', (event) => {
     if (!event.ctrlKey || pan || !inWorkspace(event) || ![0, 1, 2].includes(event.button)) return;
-    const target = document.elementFromPoint(event.clientX, event.clientY);
-    const card = target?.closest('.widget');
+    // Prefer the original event path so Ctrl-clicks on titlebar buttons and text
+    // still resolve to their containing widget before title peek or pointer routing changes.
+    const card = event.composedPath().find((entry) =>
+      entry instanceof Element && entry.matches('.widget')
+    ) || event.target?.closest?.('.widget') ||
+      document.elementFromPoint(event.clientX, event.clientY)?.closest('.widget');
     const action = event.button === 0 ? (card ? 'fit-widget' : '') :
       event.button === 1 ? (card ? 'reset-widget' : 'reset-canvas') : 'fit-layout';
     if (!action) return;
