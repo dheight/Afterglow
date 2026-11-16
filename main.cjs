@@ -17,6 +17,7 @@ const { createLocalServices, MAX_NZB_BYTES, MAX_IMMICH_BYTES, immichTypes } = re
 const { createHomeAssistant } = require('./home-assistant.cjs')
 const { createLifx } = require('./lifx.cjs')
 const { createLifxRoomEngine } = require('./lifx-room-engine.cjs')
+const { createMonsterChroma } = require('./monster-chroma.cjs')
 const { createLanControls } = require('./lan-controls.cjs')
 const { readNeighbors } = require('./network-neighbors.cjs')
 const { createZwave } = require('./zwave.cjs')
@@ -51,7 +52,8 @@ const apiCache = new Map()
 let previousCpu
 const gpuTelemetry = createGpuTelemetry()
 const lifx = createLifx()
-const lifxRoom = createLifxRoomEngine({ desktopCapturer, screen, lifx })
+const monsterChroma = createMonsterChroma({ fetch: (...args) => globalThis.fetch(...args) })
+const lifxRoom = createLifxRoomEngine({ desktopCapturer, screen, lifx, chroma: monsterChroma })
 const lanControls = createLanControls({
   fetch: (...args) => globalThis.fetch(...args),
   readConfig: () => settings.lanControls,
