@@ -55,7 +55,7 @@ function createWidget(type, index) {
 }
 
 function defaultState() {
-  const initial = { id: 'default', name: 'Main', widgets: ['weather', 'clock', 'notes'].map(createWidget) };
+  const initial = { id: 'default', name: 'Main', widgets: ['weather', 'clock', 'notes'].map(createWidget), widgetConfigs: {} };
   initial.widgets[1].x = 342;
   initial.widgets[1].y = 24;
   initial.widgets[2].x = 342;
@@ -86,6 +86,7 @@ function load() {
         id: layout.id,
         name: layout.name,
         groups: layout.groups,
+        widgetConfigs: layout.widgetConfigs && typeof layout.widgetConfigs === 'object' ? layout.widgetConfigs : {},
         view: savedView(layout.view),
         widgets: layout.widgets.filter((widget) => Object.hasOwn(registry, widget.type) && typeof widget.id === 'string')
           .map((widget) => ({ ...createWidget(widget.type, 0), ...widget })),
@@ -107,6 +108,12 @@ const state = load();
 
 function save() {
   try {
+    for (const entry of state.layouts) {
+      entry.widgetConfigs ??= {};
+      for (const widget of entry.widgets) {
+        if (widget.extra && typeof widget.extra === 'object') entry.widgetConfigs[widget.type] = structuredClone(widget.extra);
+      }
+    }
     localStorage.setItem(storageKey, JSON.stringify(state));
   } catch {
     report('Changes could not be saved.');
@@ -296,6 +303,8 @@ function addWidget(type, event) {
   const widgets = layout().widgets;
   if (widgets.some((widget) => widget.type === type)) return;
   const widget = createWidget(type, widgets.length);
+  const savedConfig = layout().widgetConfigs?.[type];
+  if (savedConfig && typeof savedConfig === 'object') widget.extra = structuredClone(savedConfig);
   const viewport = workspace.getBoundingClientRect();
   const left = camera.toWorld(viewport.left + 24, viewport.top + 24);
   const right = camera.toWorld(viewport.right - 24, viewport.bottom - 24);
@@ -484,6 +493,10 @@ function widgetAction(action, card, widget, event) {
   if (action === 'minimize') widget.minimized = !widget.minimized;
   if (action === 'reset-zoom') widget.zoom = 1;
   if (action === 'close') {
+    if (widget.extra && typeof widget.extra === 'object') {
+      layout().widgetConfigs ??= {};
+      layout().widgetConfigs[widget.type] = structuredClone(widget.extra);
+    }
     groups?.remove(layout(), widget);
     layout().widgets = layout().widgets.filter((entry) => entry.id !== widget.id);
     drawWidgets();
@@ -554,6 +567,14 @@ function createCard(widget) {
   card.addEventListener('pointerenter', (event) => {
     if (!gesture && !camera.panning && event.pointerType !== 'touch') triggerEffect('hover', event);
   });
+  titlebar.addEventListener('mousedown', (event) => {
+    if (!event.ctrlKey || ![0, 2].includes(event.button)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    workspace.dispatchEvent(new CustomEvent('afterglow-canvas-shortcut', {
+      detail: { action: event.button === 0 ? 'fit-widget' : 'fit-layout', widgetId: widget.id },
+    }));
+  }, true);
   titlebar.addEventListener('pointerdown', (event) => {
     if (!event.target.closest('button')) startGesture(event, card, widget, 'drag');
   });
