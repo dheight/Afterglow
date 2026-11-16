@@ -96,9 +96,36 @@ window.AfterglowLifxRoom = (() => {
     intensity.setAttribute('aria-label', 'Maximum effect brightness');
     const intensityLabel = node('label', 'lifx-room-slider');
     const percent = node('output', '', intensity.value + '%');
-    intensityLabel.append(node('span', '', 'Brightness limit'), intensity, percent);
-    intensity.addEventListener('input', () => { percent.textContent = intensity.value + '%'; });
-    intensity.addEventListener('change', () => { state.intensity = Number(intensity.value); save(); });
+    intensityLabel.append(node('span', '', 'Maximum brightness'), intensity, percent);
+
+    const minimum = node('input');
+    minimum.type = 'range';
+    minimum.min = '0';
+    minimum.max = intensity.value;
+    minimum.value = String(Math.min(state.minimum ?? 5, Number(intensity.value)));
+    minimum.setAttribute('aria-label', 'Minimum effect brightness');
+    const minimumLabel = node('label', 'lifx-room-slider');
+    const minimumPercent = node('output', '', minimum.value + '%');
+    minimumLabel.append(node('span', '', 'Minimum brightness'), minimum, minimumPercent);
+
+    function updateBrightnessLimits(persist = false) {
+      const max = Number(intensity.value);
+      minimum.max = String(max);
+      if (Number(minimum.value) > max) minimum.value = String(max);
+      intensity.min = minimum.value;
+      percent.textContent = max + '%';
+      minimumPercent.textContent = minimum.value + '%';
+      if (persist) {
+        state.intensity = max;
+        state.minimum = Number(minimum.value);
+        save();
+      }
+    }
+
+    intensity.addEventListener('input', () => updateBrightnessLimits());
+    intensity.addEventListener('change', () => updateBrightnessLimits(true));
+    minimum.addEventListener('input', () => updateBrightnessLimits());
+    minimum.addEventListener('change', () => updateBrightnessLimits(true));
     const tempo = node('select');
     tempo.setAttribute('aria-label', 'Effect speed');
     for (const [speed, title] of [[.5,'Slow'],[1,'Normal'],[1.75,'Fast']]) {
@@ -137,7 +164,7 @@ window.AfterglowLifxRoom = (() => {
     }
     dimensionEditor.append(dimensionForm);
     bar.append(mode, tempo, startBtn, stopBtn);
-    room.append(status, plan, canvas, mapTools, dimensionEditor, discoverBtn, points, axes, bar, display, audio, intensityLabel);
+    room.append(status, plan, canvas, mapTools, dimensionEditor, discoverBtn, points, axes, bar, display, audio, intensityLabel, minimumLabel);
 
     function line(ctx, a, b) {
       ctx.beginPath();
@@ -408,7 +435,7 @@ window.AfterglowLifxRoom = (() => {
         const placed = Object.entries(fixtures).map(([id, place]) => ({ id, ...place }));
         await api.startLifxRoom({
           roomId: widget.id, mode: mode.value, displayId: display.value, fixtures: placed,
-          strength: Number(intensity.value) / 100, tempo: Number(tempo.value),
+          strength: Number(intensity.value) / 100, minimum: Number(minimum.value), tempo: Number(tempo.value),
         });
         if (!room.isConnected) {
           await api.stopLifxRoom(widget.id);
@@ -445,7 +472,7 @@ window.AfterglowLifxRoom = (() => {
       audio.hidden = mode.value !== 'audio';
       tempo.hidden = ['audio', 'screen'].includes(mode.value);
       mode.disabled = running || working;
-      display.disabled = audio.disabled = intensity.disabled = tempo.disabled = running || working;
+      display.disabled = audio.disabled = intensity.disabled = minimum.disabled = tempo.disabled = running || working;
       startBtn.disabled = working || running || !api?.startLifxRoom || !Object.keys(fixtures).length ||
         (mode.value === 'screen' && !display.value) || (mode.value === 'audio' && !audioFile);
       stopBtn.disabled = working || !running;
