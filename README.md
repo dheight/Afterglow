@@ -6,10 +6,11 @@ Press **Shift+Tab** to toggle the overlay. Use borderless windowed or windowed g
 
 ## Widgets and layouts
 
-- Add widgets from the top bar, drag by their title bars, and resize from the lower-right corner.
-- Drop one title bar onto another to make a tabbed group. Drag a tab away from its group to pull it out. Layouts store groups, widget settings, sizes and positions independently.
-- Hold the pointer over the original title-bar strip for two seconds to reveal it. Resizing suppresses the hover timer. To recover every title bar in a layout manually, use **Settings → Widgets → Restore all title bars in this layout**. Hold **Ctrl** while scrolling over widget content to zoom it, or use **Ctrl+middle-click** to reset that widget.
-- Hold **Left Alt** and scroll to zoom the entire canvas around the cursor. Hold the middle mouse button or both primary mouse buttons and drag to pan. Click the zoom percentage to reset the canvas view.
+- Add widgets from the top bar, drag by their title bars, and resize from any edge or corner.
+- Drop one title bar onto another to make a tabbed group. Drag a tab away from its group to pull it out. Layouts store groups, widget settings, sizes, positions, zoom and pan independently.
+- Hold the pointer over the original title-bar strip for two seconds to reveal it. Resizing suppresses the hover timer. To recover every title bar in a layout manually, use **Settings → Widgets → Restore all title bars in this layout**. Hold **Ctrl** while scrolling over widget content to zoom it.
+- **Ctrl+middle-click** on a widget resets that widget's zoom. On empty canvas it resets the overlay to 100%. **Ctrl+left-click** a widget to fit it in view, or **Ctrl+right-click** to fit every widget in the layout.
+- Hold **Left Alt** and scroll to zoom the entire canvas around the cursor. Hold the middle mouse button or both primary mouse buttons and drag to pan. Each layout remembers its own zoom and position. Click the zoom percentage to reset the canvas view.
 - Use the top bar's **+** and **−** to add or delete layouts. A widget type present in both layouts moves to its new layout position.
 - Choose tinted, clear, or frosted widget glass in Settings. Each theme has distinct background-only effects. Use Background motion to select Full, Soft, or Off.
 - Set a theme, solid color, image, animated image, or muted looping video in Settings. Keep selected media files in their original locations. Playback depends on the file's codec.
@@ -64,7 +65,7 @@ Open **Settings → Connections** to change service ports or enter credentials. 
 
 - Synthwave has three alternating neon ripple patterns with color shifts and reflected arcs at widget edges. The waves are clipped to the background.
 - LIFX Lights reflows into columns as the widget widens. Drag on the color wheel to set hue and saturation. Arrow keys change hue and Shift + arrows change saturation.
-- LIFX Room lets you position lamps in 3D and run spatial effects, a local audio-file visualizer, or display-based color sync. Choose a mode and start it explicitly. Screen pixels are processed locally.
+- LIFX Room lets you position lamps in 3D and run spatial effects, a local audio-file visualizer, or display-based color sync. Choose a mode and start it explicitly. Screen pixels are sampled locally about five times per second. Set independent minimum and maximum brightness limits for effects.
 - Network attempts local reverse-DNS names and highlights newly observed devices. Some devices supply no name.
 - Z-Wave requires a compatible Z-Wave JS server and a paired controller. Enter its address under Connections.
 - Earthquakes has a draggable world globe. Weather has a regional map with model wind, temperature, and precipitation layers. RSS Reader offers technology, gaming, and world-news presets.
