@@ -83,7 +83,7 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture, on
     event.preventDefault();
     event.stopImmediatePropagation();
     cancelWidgetGesture();
-    suppressClick = true;
+    suppressClick = event.button === 0;
     suppressMenuUntil = performance.now() + 500;
     dispatchShortcut(action, card?.dataset.widgetId);
   }, true);
