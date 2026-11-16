@@ -1,7 +1,7 @@
 'use strict'
 
 const LIMIT = 16
-const TICK_MS = 520
+const TICK_MS = 200
 const THUMBNAIL = { width: 96, height: 54 }
 const MODES = new Set(['screen', 'aurora', 'pulse', 'chase', 'dusk', 'audio'])
 const lampId = /^[a-f0-9]{12}$/
@@ -126,7 +126,7 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, now = Date.now, s
         }
         return [Promise.resolve().then(() => {
           if (active !== session) return
-          return lifx.setLight({ id: fixture.id, brightness: clamp(next.brightness * session.strength, 0, 100),
+          return lifx.setLight({ id: fixture.id, brightness: clamp(next.brightness * session.strength, session.minimum, session.strength * 100),
             color: { hue: next.hue, saturation: next.saturation } })
             .then(() => session.colors.set(fixture.id, next))
         })]
@@ -141,7 +141,7 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, now = Date.now, s
     } finally { queue(session) }
   }
 
-  function start({ roomId, mode, displayId, fixtures, strength = .6, tempo = 1 } = {}) {
+  function start({ roomId, mode, displayId, fixtures, strength = .6, minimum = 5, tempo = 1 } = {}) {
     if (typeof roomId !== 'string' || !/^[\w-]{1,100}$/.test(roomId) || !MODES.has(mode)) {
       throw new Error('Choose a room lighting effect.')
     }
@@ -152,13 +152,13 @@ function createLifxRoomEngine({ desktopCapturer, screen, lifx, now = Date.now, s
     if (mode === 'screen' && (!desktopCapturer || !displays().some(({ id }) => id === displayId))) {
       throw new Error('Choose an available display for screen sync.')
     }
-    if (!Number.isFinite(strength) || strength < .05 || strength > 1 || !Number.isFinite(tempo) || tempo < .25 || tempo > 2) {
+    if (!Number.isFinite(strength) || strength < .05 || strength > 1 || !Number.isFinite(minimum) || minimum < 0 || minimum > strength * 100 || !Number.isFinite(tempo) || tempo < .25 || tempo > 2) {
       throw new Error('Choose a valid effect intensity and speed.')
     }
     const unique = new Map(fixtures.map(({ id, x, y, z }) => [id, { id, x, y, z }]))
     stop()
     lastError = ''
-    active = { roomId, mode, displayId, fixtures: [...unique.values()], strength, tempo,
+    active = { roomId, mode, displayId, fixtures: [...unique.values()], strength, minimum, tempo,
       started: now(), audioAt: now(), bands: [0, 0, 0], updating: 0, colors: new Map() }
     queue(active)
     return status()
