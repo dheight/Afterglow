@@ -526,7 +526,7 @@ window.AfterglowLifxRoom = (() => {
         window.removeEventListener('pointerup', release);
         window.removeEventListener('pointercancel', release);
         window.removeEventListener('blur', release);
-        if (running) void stop();
+        if (running && mode.value !== 'screen') void stop();
         return;
       }
       if (!api?.getLifxRoomStatus || working || polling) return;
