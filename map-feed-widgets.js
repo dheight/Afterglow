@@ -98,6 +98,7 @@ window.AfterglowMapFeeds = (() => {
       const values = {wind:'wind_speed_10m',temperature:'temperature_2m',rain:'precipitation'};
       const xOffset = (lon) => ((lon - center.lon + 540) % 360) - 180;
       let selected = 12;
+      let mapRect;
       const updateDetails = () => {
         const cell = cells[selected] || {};
         const metric = (value, suffix) => Number.isFinite(value) ? Math.round(value * 10) / 10 + suffix : '—';
@@ -112,8 +113,14 @@ window.AfterglowMapFeeds = (() => {
         const ctx = canvas.getContext('2d');
         ctx.scale(dpr,dpr);
         ctx.fillStyle='#06121e';ctx.fillRect(0,0,w,h);
-        const x = (lon) => w * (.5 + xOffset(lon) / 27.5);
-        const y = (lat) => h * (.5 - (lat-center.lat) / 17);
+        const aspect = 55 * Math.cos(center.lat * Math.PI / 180) / 34;
+        const mapWidth = Math.min(w, h * aspect);
+        const mapHeight = mapWidth / aspect;
+        const mapLeft = (w - mapWidth) / 2;
+        const mapTop = (h - mapHeight) / 2;
+        mapRect = { left: mapLeft, top: mapTop, width: mapWidth, height: mapHeight };
+        const x = (lon) => mapLeft + mapWidth * (.5 + xOffset(lon) / 55);
+        const y = (lat) => mapTop + mapHeight * (.5 - (lat-center.lat) / 34);
         ctx.strokeStyle='#568caa';ctx.lineWidth=1;
         for (const ring of window.AfterglowQuakeLand || []) {
           let last, split=false;
@@ -148,7 +155,7 @@ window.AfterglowMapFeeds = (() => {
           if (!Number.isFinite(value)) continue;
           const hue = select.value==='temperature' ? 220-Math.max(0,Math.min(1,(value+15)/120))*210
             : select.value==='rain' ? 275 : 180+Math.min(1,value/55)*135;
-          const wash = ctx.createRadialGradient(px,py,0,px,py,Math.max(w/8,h/6));
+          const wash = ctx.createRadialGradient(px,py,0,px,py,Math.max(mapWidth/8,mapHeight/6));
           wash.addColorStop(0,`hsla(${hue},100%,55%,${select.value==='rain' ? Math.min(.85,.08+value*.23) : .48})`);
           wash.addColorStop(1,'transparent');
           ctx.fillStyle=wash;ctx.fillRect(0,0,w,h);
@@ -168,8 +175,9 @@ window.AfterglowMapFeeds = (() => {
       };
       canvas.addEventListener('click',event => {
         const box=canvas.getBoundingClientRect();
-        selected=Math.min(4,Math.floor((event.clientY-box.top)/box.height*5))*-5+20+
-          Math.min(4,Math.floor((event.clientX-box.left)/box.width*5));
+        const row = Math.max(0, Math.min(4, Math.floor((event.clientY - box.top - mapRect.top) / mapRect.height * 5)));
+        const column = Math.max(0, Math.min(4, Math.floor((event.clientX - box.left - mapRect.left) / mapRect.width * 5)));
+        selected = (4 - row) * 5 + column;
         paint();
       });
       canvas.addEventListener('keydown',event => {
