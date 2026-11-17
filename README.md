@@ -80,7 +80,7 @@ Open **Settings → Connections** to change service ports or enter credentials. 
 
 LIFX Room Studio defaults to an approximate 3D trace of the supplied apartment plan. You can adjust the room dimensions and save the floorplan zoom. Room settings and the active lighting session are shared across layouts. A running session continues when you switch to a layout without Room Studio. Each layout keeps its own Room Studio widget size and position. LIFX Lights cards can be reordered from their handles. Widgets can be resized from all edges and corners. Hidden title bars reveal only while idle and their temporary reveal expires unless made permanent.
 
-The floor plan zoom ranges from 50% to 200% independently of room view height. **Expand room view** opens the larger editor. Room dimensions and TV mounting height are in feet, and the TV diagonal is fixed at 70 inches.
+The floor plan zoom ranges from 50% to 300% independently of room view height. **Expand room view** opens the larger editor. Room dimensions and TV mounting height are in feet, and the TV diagonal is fixed at 70 inches.
 
 **Screen sync** extends the prominent colors beside each fixture’s mapped screen position. You can override a fixture’s sampling position from its placement controls. **Concert** draws from the full screen palette and uses it in position-aware patterns. **Auto**, **Smooth**, and **Energetic** vary the show’s pacing and intensity.
 
@@ -88,9 +88,12 @@ The floor plan zoom ranges from 50% to 200% independently of room view height. *
 
 Space keeps one globe with independent ISS, Launches and Catalog toggles. Maps resize with their widgets and use distinct land/water fills. U.S. state outlines and local Oregon/Washington county outlines in closer Air Traffic views use U.S. Census boundaries distributed by us-atlas.
 
-Earthquakes gives the map most of the widget. Select a marker to see the event's location, magnitude, local time, and USGS link. Press Enter on the globe to cycle through events, or choose Reset to clear the selected event.
+Earthquakes gives the map most of the widget. Select a marker to see its location, magnitude, depth, coordinates, local time, and USGS link over the map. Press Enter on the globe to cycle through events.
 
 Background effects now randomly select a scene from the active theme and prevent immediate repeats. Forest includes falling leaves, scurrying animals, swaying branches and rockfall. Mountain includes clouds, grass, rockfall and snow. Music adds stage lighting, equalizers and mirror-ball glints. Cyber adds code rain, rotating gears and scanner sweeps. Synthwave retains its masked seismic ripples.
 
 
 **File Browser (1.4.0)** browses a folder chosen through the Windows file picker. Select a folder or file, then use Enter, double-click, or the open buttons. Text, images, and supported audio/video formats can open in the widget. Other formats open in the default Windows app. Visible listings and file previews check for changes every second. Choose a folder again after an app restart.
+
+
+These are source-only changes. No Windows build was produced.

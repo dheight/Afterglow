@@ -64,9 +64,18 @@ window.AfterglowPublicWidgets = (() => {
       if (detail) item.append(node('span', 'widget-caption', detail));
       return item;
     };
-    const quakeRow = (event) => row(event.title || 'Earthquake', [
-      Number.isFinite(event.magnitude) ? 'M ' + event.magnitude.toFixed(1) : '', date(event.time),
-    ].filter(Boolean).join(' · '), event.url);
+    const quakeRow = (event) => {
+      const detail = row(event.title || 'Earthquake', [
+        Number.isFinite(event.magnitude) ? 'M ' + event.magnitude.toFixed(1) : '', date(event.time),
+        Number.isFinite(event.depthKm) ? event.depthKm.toFixed(1) + ' km deep' : '',
+        Number.isFinite(event.lat) && Number.isFinite(event.lon) ? `${event.lat.toFixed(2)}°, ${event.lon.toFixed(2)}°` : '',
+      ].filter(Boolean).join(' · '), event.url);
+      const close = button('×', 'quake-detail-close');
+      close.setAttribute('aria-label', 'Close earthquake details');
+      close.addEventListener('click', () => globe.clearSelection());
+      detail.append(close);
+      return detail;
+    };
     const featured = (heading, caption) => {
       const item = node('div', 'feed-feature');
       item.append(node('strong', '', heading), node('span', '', caption));

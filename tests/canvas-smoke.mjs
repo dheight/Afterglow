@@ -224,6 +224,14 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   assert.equal(await evaluate(`${roomControl('Room effect')}.value`), 'screen');
   console.log('Room Studio shared controls and the screen sync session across layouts, continued without a visible widget, and saved shared settings through reload.');
 
+  await evaluate(`localStorage.setItem('glass-overlay.v1', JSON.stringify({
+    active: 'legacy', layouts: [{ id: 'legacy', name: 'Legacy', widgets: [], widgetConfigs: { 'lifx-room': { floorZoom: 2.5 } } }]
+  }))`);
+  await command('Page.reload');
+  await waitFor('document.querySelector("#layout-tabs button")?.textContent === "Legacy"');
+  await addRoom();
+  assert.equal(await evaluate(`${roomControl('Floor plan zoom')}.value`), '250');
+
   assert.deepEqual(errors, []);
   console.log('Left Alt anchored zoom, right Alt isolation, both pan gestures, zoomed widget drag, zoomed title recovery, camera reset, stationary native-pointer fallback, and manual restoration passed.');
 });

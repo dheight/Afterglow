@@ -79,11 +79,12 @@ window.AfterglowLifxRoom = (() => {
     });
     viewSize.addEventListener('change', () => { state.viewHeight = Number(viewSize.value); save(); });
     const floorZoom = node('input');
+    const savedZoom = Number(state.floorZoom) || 100;
     floorZoom.type = 'range';
     floorZoom.min = '50';
-    floorZoom.max = '200';
+    floorZoom.max = '300';
     floorZoom.step = '5';
-    floorZoom.value = String(clamp(state.floorZoom ?? 100, 50, 200));
+    floorZoom.value = String(clamp(savedZoom >= 1 && savedZoom <= 3 ? Math.round(savedZoom * 100) : savedZoom, 50, 300));
     floorZoom.setAttribute('aria-label', 'Floor plan zoom');
     const floorZoomLabel = node('label', 'lifx-room-slider');
     const floorZoomOutput = node('output', '', floorZoom.value + '%');

@@ -70,11 +70,15 @@ window.AfterglowQuakeGlobe = (() => {
     control('+', 'Zoom in', () => zoom(.2));
     control('Reset', 'Reset globe view', () => {
       Object.assign(view, initial);
+      clearSelection();
+    });
+
+    function clearSelection() {
       selected = undefined;
       readout.textContent = instructions;
       onSelect?.();
       schedule();
-    });
+    }
 
     function schedule() {
       if (frame === undefined && ctx) frame = requestAnimationFrame(draw);
@@ -301,7 +305,7 @@ window.AfterglowQuakeGlobe = (() => {
     });
     new ResizeObserver(schedule).observe(canvas);
     schedule();
-    return { root, locate, setEvents, canLocate: valid };
+    return { root, locate, setEvents, clearSelection, canLocate: valid };
   }
 
   return { create };

@@ -78,6 +78,15 @@ function savedView(view) {
   };
 }
 
+function savedClosedWidgets(layout) {
+  const legacy = Object.entries(layout.widgetConfigs ?? {})
+    .filter(([type, extra]) => Object.hasOwn(registry, type) && extra && typeof extra === 'object')
+    .map(([type, extra]) => [type, { type, extra }]);
+  const current = Object.entries(layout.closedWidgets ?? {})
+    .filter(([type, settings]) => Object.hasOwn(registry, type) && settings?.type === type);
+  return Object.fromEntries([...legacy, ...current]);
+}
+
 function load() {
   const defaults = defaultState();
   try {
@@ -90,8 +99,7 @@ function load() {
         name: layout.name,
         groups: layout.groups,
         view: savedView(layout.view),
-        closedWidgets: Object.fromEntries(Object.entries(layout.closedWidgets ?? {})
-          .filter(([type, settings]) => Object.hasOwn(registry, type) && settings?.type === type)),
+        closedWidgets: savedClosedWidgets(layout),
         widgets: layout.widgets.filter((widget) => Object.hasOwn(registry, widget.type) && typeof widget.id === 'string')
           .map((widget) => ({ ...createWidget(widget.type, 0), ...widget })),
       }));

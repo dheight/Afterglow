@@ -2,6 +2,7 @@
 
 ## Room Studio screen sync follow-up
 
+- Integrated the upstream map and saved-layout changes through 2942883. The earthquake details overlay includes depth and coordinates, and current Room Studio keeps compatibility with older saved configurations and zoom values.
 - Screen Sync now picks a representative pixel from the strongest local color group near each fixture’s mapped point. It no longer averages distinct neighboring hues into colors absent from the picture.
 - Added seed-varied Concert cues with spatial runs, blended pattern handoffs, and subtle brightness shimmer. Auto, Smooth, and Energetic styles share the current on-screen palette.
 - Added an experimental frame-driven stream that samples completed video frames when available. The existing continuous polling and snapshot capture methods remain selectable for rollback.

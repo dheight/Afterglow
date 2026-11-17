@@ -52,9 +52,20 @@
   font-size: 11px;
 }
 .feed-widget:has(.quake-globe) { container-type: inline-size; }
-.widget-content > .quake-feed:has(.quake-globe) > .feed-data {
-  flex: 0 0 auto;
+.widget-content > .quake-feed { position: relative; }
+.widget-content > .quake-feed:has(.quake-globe) > .feed-data:not([hidden]) {
+  position: absolute;
+  z-index: 3;
+  inset: auto 6px 44px auto;
+  width: min(330px, calc(100% - 12px));
+  max-height: 55%;
+  overflow: auto;
+  border: 1px solid #e5b152;
+  border-radius: 6px;
+  background: #101218ed;
 }
+.quake-feed .feed-data .feed-row { position: relative; padding-right: 34px; }
+.quake-detail-close { position: absolute; top: 4px; right: 4px; padding: 0 6px; }
 .widget-content > .quake-feed:has(.quake-globe) > .feed-data[hidden] {
   display: none;
 }

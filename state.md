@@ -112,7 +112,7 @@ Only the listed owner edits a file while work is active. QA sends bugs to the co
 | T32 | Improve LIFX Room screen sync sampling and persist minimum and maximum brightness | User reported a clear improvement with frame-driven capture and prominent local colors. Simulated fallback and color checks passed. Native frame rate and end-to-end latency remain unmeasured |
 | T33 | Save zoom and pan independently per layout. Add Ctrl+middle-click reset, Ctrl+left-click widget fit, and Ctrl+right-click layout fit | Browser smoke verified widget and layout fit from title bars |
 | T34 | Keep the regional Weather Map's geographic projection proportional as its widget is resized | Implemented in source. Visual verification pending |
-| T35 | Correct the LIFX apartment model proportions and make its room-view canvas independently resizable | Approximate 2:1 apartment proportions, saved room-view height, and independently saved floorplan zoom implemented. Floorplan geometry still needs visual review |
+| T35 | Correct the LIFX apartment model proportions and make its room-view canvas independently resizable | Supplied floor plan traced around the measured living room. Expanded view, saved height, and independent floor plan zoom are implemented. Visual verification pending |
 | T36 | Make theme effects react to widget frames and move between widgets, including Dracula bats and Forest animals | Existing effects have theme-specific motifs and widget clipping. Cross-widget interactions still need implementation and review |
 | T37 | Give each RSS feed its own widget and show feed images. Add artwork to Radarr, Sonarr, Lidarr, and NZBGet cards | Outstanding |
 | T38 | Add a Reddit media slideshow for subreddit or user posts, with available signed-in age-restricted access | Outstanding |
@@ -129,4 +129,5 @@ The local review began on main at 0e54e69 with an untracked node_modules directo
 - Canvas smoke also verified that Room Studio keeps the same controls and session across layouts, including a layout with no Room Studio widget.
 - Edge smoke verified that Earthquakes centers on the most recent event on arrival and opens event details only after selection. Refresh retains the selected event and map orientation when the event remains available.
 - Syntax checks and the main-process, grouping, and calendar smoke suites passed. The broader overlay and widget suites hit stale fixture expectations for the north resize grip and the Calendar details selector.
-- Added fake-clock coverage for screen-sync cadence, command staggering, bitmap reuse, powered-light refresh, and stopping with pending commands. The new engine test has not run because the local shell is unavailable. Live hardware validation is pending.
+- Simulated tests cover screen capture, color selection, slow fixtures, and recovery when video callbacks stall. Live bulb frame rate and latency remain unmeasured.
+- Integrated upstream saved widget snapshots, floor plan zoom, and earthquake map details. Older saved layout configurations are read on load.

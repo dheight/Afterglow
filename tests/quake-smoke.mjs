@@ -12,7 +12,7 @@ const query = (selector) => `document.querySelector(${JSON.stringify(selector)})
 const mock = `
   globalThis.quakeEvents = [
     { key: 'one', title: 'First test event', lat: 35, lon: -105, magnitude: 4.2,
-      time: 1700000000000, url: 'https://earthquake.usgs.gov/earthquakes/eventpage/one' },
+      time: 1700000000000, depthKm: 12.8, url: 'https://earthquake.usgs.gov/earthquakes/eventpage/one' },
     { key: 'two', title: 'Second test event', lat: 30, lon: -120, magnitude: 3.0,
       time: 1699990000000 },
   ];
@@ -36,6 +36,8 @@ await withBrowser(root, mock, async ({ click, command, evaluate, waitFor, errors
   await waitFor(`${query(details)}.innerText.includes('First test event')`);
   assert.equal(await evaluate(`${query(details)}.children.length`), 1);
   assert.match(await evaluate(`${query(details)}.innerText`), /M 4\.2/);
+  assert.match(await evaluate(`${query(details)}.innerText`), /12\.8 km deep/);
+  assert.match(await evaluate(`${query(details)}.innerText`), /35\.00°, -105\.00°/);
   await evaluate(`${query(`${details} a`)}.click()`);
   assert.match(await evaluate('openedUrl'), /eventpage\/one$/);
 
@@ -46,6 +48,8 @@ await withBrowser(root, mock, async ({ click, command, evaluate, waitFor, errors
   await evaluate(`quakeEvents.reverse(); quakeEvents[0].magnitude = 3.1; ${query(`${card} .feed-toolbar button`)}.click()`);
   await waitFor(`${query(details)}.innerText.includes('M 3.1')`);
   assert.equal(await evaluate(`${query(globe)}.dataset.longitude`), '-120.0');
+  await click(`${details} [aria-label="Close earthquake details"]`);
+  await waitFor(`${query(details)}.hidden`);
 
   await evaluate(`${query(`${globe} [aria-label="Reset globe view"]`)}.click()`);
   await waitFor(`${query(details)}.hidden`);

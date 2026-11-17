@@ -48,7 +48,9 @@ function fetchPublicWidget(type, args, { jsonFetch, apiResult }) {
         key: clean(id, 80),
         lon: finite(geometry?.coordinates?.[0]), lat: finite(geometry?.coordinates?.[1]),
         title: clean(properties?.place) || clean(properties?.title),
-        magnitude: finite(properties?.mag), time: finite(properties?.time), url: httpsLink(properties?.url),
+        magnitude: finite(properties?.mag), time: finite(properties?.time),
+        depthKm: finite(geometry?.coordinates?.[2]),
+        url: httpsLink(properties?.url),
       })).filter(({ title, magnitude, time }) => title && magnitude !== null && time !== null)
         .sort((a, b) => b.time - a.time).slice(0, 10)
       return { events }
