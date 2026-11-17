@@ -165,8 +165,12 @@ try {
   assert.equal(invoke('pointer-position'), null);
   cursor = { x: 1500, y: 700 };
   window.focused = false;
+  const unfocusedPoint = invoke('pointer-position');
+  assert.equal(unfocusedPoint.x, 60);
+  assert.equal(unfocusedPoint.y, 710);
+  invoke('hide');
   assert.equal(invoke('pointer-position'), null);
-  window.focused = true;
+  shortcuts.get('Shift+Tab')();
   const firstVitals = await invoke('widget-data', 'systemVitals');
   assert.equal(firstVitals.cpu, null);
   assert.equal(firstVitals.memory, 25);

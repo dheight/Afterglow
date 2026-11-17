@@ -35,6 +35,8 @@ let shortcut = 'Shift+Tab';
 let backdropKey = '';
 let pointerPosition;
 let cameraSaveTimer;
+let roomContent;
+let roomParking;
 const camera = window.createAfterglowCanvas(workspace, scene, $('canvas-reset'), () => {
   if (!gesture) return;
   if (gesture.mode !== 'tab') {
@@ -62,6 +64,7 @@ function defaultState() {
   initial.widgets[2].y = 207;
   return {
     layouts: [initial], active: initial.id, theme: 'spectrum',
+    lifxRoom: { id: uid(), type: 'lifx-room', extra: {} },
     background: { type: 'theme', color: '#111825', opacity: 72, media: null },
     widgetAppearance: { padding: 6, glow: 15, material: 'tinted', motion: 'full' },
   };
@@ -87,13 +90,24 @@ function load() {
         name: layout.name,
         groups: layout.groups,
         view: savedView(layout.view),
+        closedWidgets: Object.fromEntries(Object.entries(layout.closedWidgets ?? {})
+          .filter(([type, settings]) => Object.hasOwn(registry, type) && settings?.type === type)),
         widgets: layout.widgets.filter((widget) => Object.hasOwn(registry, widget.type) && typeof widget.id === 'string')
           .map((widget) => ({ ...createWidget(widget.type, 0), ...widget })),
       }));
     if (layouts.length === 0) return defaults;
+    const active = layouts.find((layout) => layout.id === saved.active) || layouts[0];
+    const rooms = [active, ...layouts.filter((layout) => layout !== active)].flatMap((layout) =>
+      [...layout.widgets.filter((widget) => widget.type === 'lifx-room'), layout.closedWidgets['lifx-room']]);
+    const room = saved.lifxRoom ?? rooms.find((widget) => widget?.extra) ?? rooms.find(Boolean);
     return {
       layouts,
-      active: layouts.some((layout) => layout.id === saved.active) ? saved.active : layouts[0].id,
+      active: active.id,
+      lifxRoom: {
+        id: typeof room?.id === 'string' ? room.id : defaults.lifxRoom.id,
+        type: 'lifx-room',
+        extra: room?.extra && typeof room.extra === 'object' ? room.extra : {},
+      },
       theme: Object.hasOwn(themes, saved.theme) ? saved.theme : 'nord',
       background: { ...defaults.background, ...saved.background },
       widgetAppearance: { ...defaults.widgetAppearance, ...saved.widgetAppearance },
@@ -295,7 +309,8 @@ $('widget-search').addEventListener('input', drawWidgetMenu);
 function addWidget(type, event) {
   const widgets = layout().widgets;
   if (widgets.some((widget) => widget.type === type)) return;
-  const widget = createWidget(type, widgets.length);
+  const defaults = createWidget(type, widgets.length);
+  const widget = { ...defaults, ...layout().closedWidgets?.[type], id: defaults.id, minimized: false };
   const viewport = workspace.getBoundingClientRect();
   const left = camera.toWorld(viewport.left + 24, viewport.top + 24);
   const right = camera.toWorld(viewport.right - 24, viewport.bottom - 24);
@@ -311,6 +326,7 @@ function addWidget(type, event) {
   widget.x = y === undefined ? left.x + stagger : xs.find((x) => fits(x, y));
   widget.y = y ?? left.y + stagger;
   widgets.push(widget);
+  if (layout().closedWidgets) delete layout().closedWidgets[type];
   save();
   toggleMenu(false);
   drawWidgets();
@@ -485,6 +501,8 @@ function widgetAction(action, card, widget, event) {
   if (action === 'reset-zoom') widget.zoom = 1;
   if (action === 'close') {
     groups?.remove(layout(), widget);
+    layout().closedWidgets ??= {};
+    layout().closedWidgets[widget.type] = structuredClone(widget);
     layout().widgets = layout().widgets.filter((entry) => entry.id !== widget.id);
     drawWidgets();
     triggerEffect('close', event);
@@ -558,7 +576,7 @@ function createCard(widget) {
     if (!event.target.closest('button')) startGesture(event, card, widget, 'drag');
   });
   titlebar.addEventListener('lostpointercapture', finishGesture);
-  renderContent(content, widget);
+  if (widget.type !== 'lifx-room') renderContent(content, widget);
   syncWidget(card, widget);
   return card;
 }
@@ -669,6 +687,8 @@ function drawWidgets(previousPositions = new Map()) {
       bringForward(card);
     }
   }
+  const room = current.widgets.find((widget) => widget.type === 'lifx-room' && visible.has(widget.id));
+  mountRoomStudio(room && cards.get(room.id).querySelector('.widget-content'));
   refreshVisibleFeeds();
   $('empty').hidden = requested.size > 0;
   if (!$('widget-menu').hidden) drawWidgetMenu();
@@ -765,6 +785,7 @@ function moveGesture(event) {
 function finishGesture(event) {
   if (!gesture || (event && event.pointerId !== gesture.pointer)) return;
   const current = gesture;
+  if (current.moveFrame !== undefined) cancelAnimationFrame(current.moveFrame);
   const { card, widget, handle, pointer, changed, mode } = current;
   const dropped = event?.type === 'pointerup' && changed;
   const target = dropped && mode !== 'resize' ? groupTarget(current, pointerPosition) : undefined;
@@ -965,13 +986,28 @@ function weatherSearch(content, widget, locationLabel, refresh) {
   });
 }
 
+function mountRoomStudio(target) {
+  if (!roomContent && target) {
+    // Keep the room view connected so switching layouts preserves active effects and audio.
+    roomParking = node('div');
+    roomParking.hidden = true;
+    document.body.append(roomParking);
+    roomContent = node('div');
+    roomParking.append(roomContent);
+    renderContent(roomContent, state.lifxRoom);
+  }
+  const parent = target || roomParking;
+  if (roomContent && roomContent.parentElement !== parent) parent.append(roomContent);
+}
+
 function renderContent(content, widget) {
   if (widget.type === 'crypto' && window.AfterglowCrypto) {
     window.AfterglowCrypto.render(content, widget, { node, button, labelButton, api, friendlyError, save });
     return;
   }
   if (Object.hasOwn(extras?.registry ?? {}, widget.type)) {
-    extras.render(content, widget, { save, report, node, button, labelButton, api, openConnections: openSettings, getLayoutWidgets: () => layout().widgets });
+    extras.render(content, widget, { save, report, node, button, labelButton, api, openConnections: openSettings,
+      getLayoutWidgets: () => layout().widgets, isCanvasInteracting: () => Boolean(gesture || camera.panning) });
     return;
   }
   if (widget.type === 'notes') {
@@ -1262,10 +1298,21 @@ document.addEventListener('pointerdown', (event) => {
 });
 window.addEventListener('pointermove', (event) => {
   trackMouse(event);
-  moveGesture(event);
+  if (gesture?.pointer !== event.pointerId) return;
+  const current = gesture;
+  current.pendingMove = event;
+  if (current.moveFrame !== undefined) return;
+  current.moveFrame = requestAnimationFrame(() => {
+    current.moveFrame = undefined;
+    if (gesture !== current) return;
+    const move = current.pendingMove;
+    current.pendingMove = undefined;
+    moveGesture(move);
+  });
 });
 window.addEventListener('pointerup', (event) => {
   pointerPosition = { x: event.clientX, y: event.clientY };
+  if (gesture?.pointer === event.pointerId && gesture.pendingMove) moveGesture(event);
   finishGesture(event);
 });
 window.addEventListener('pointercancel', finishGesture);
@@ -1280,7 +1327,7 @@ function trackMouse(event) {
   if (event.pointerType === 'touch') return;
   pointerPosition = { x: event.clientX, y: event.clientY };
   mouseUpdatedAt = performance.now();
-  updateTitleHover(pointerPosition);
+  if (!gesture && !camera.panning) updateTitleHover(pointerPosition);
 }
 window.addEventListener('mousemove', trackMouse, true);
 window.addEventListener('mouseout', (event) => {
@@ -1315,13 +1362,15 @@ triggerEffect('startup');
 initShortcut().catch(() => report('Shortcut status unavailable'));
 setInterval(updateClock, 1000);
 setInterval(refreshVisibleFeeds, 30000);
+let visibilityRefreshTimer;
 document.addEventListener('visibilitychange', () => {
-  refreshVisibleFeeds();
+  clearTimeout(visibilityRefreshTimer);
   if (document.hidden) {
     pointerPosition = undefined;
     for (const card of cards.values()) clearPeek(card);
     triggerEffect('close');
   } else {
     triggerEffect('open');
+    visibilityRefreshTimer = setTimeout(refreshVisibleFeeds, 250);
   }
 });

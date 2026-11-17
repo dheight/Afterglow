@@ -53,7 +53,7 @@ export async function withBrowser(root, mock, test) {
       try {
         port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0];
       } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
+        if (!['ENOENT', 'EBUSY'].includes(error.code)) throw error;
         await delay(50);
       }
     }

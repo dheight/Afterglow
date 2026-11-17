@@ -53,6 +53,7 @@ kbd { padding:2px 6px; border:1px solid var(--line); border-radius:4px; color:va
 .widget-controls .icon-button { width:26px; height:26px; font-size:15px; border-radius:6px; }
 .widget-controls [aria-pressed=true] { color:var(--accent); background:var(--tint); }
 .widget.title-hidden .widget-titlebar { display:none; }
+.widget.title-hidden:not(.title-peek)::after { content:none; }
 .widget.title-hidden.title-peek .widget-titlebar { position:absolute; inset:0 0 auto; display:flex; }
 .title-reveal { display:none; position:absolute; inset:0 0 auto; height:38px; z-index:1; pointer-events:none; }
 .widget.title-hidden .title-reveal { display:block; }

@@ -31,19 +31,22 @@ window.AfterglowQuakeGlobe = (() => {
     grid.push(Array.from({ length: 121 }, (_, i) => vertex(-180 + i * 3, lat)));
   }
 
-  function create({ node, button, mode }) {
+  function create({ node, button, mode, onSelect }) {
     const root = node('section', 'quake-globe');
     const space = mode === 'space';
     const viewport = node('div', 'quake-globe-view');
     const canvas = node('canvas', 'quake-globe-canvas');
     canvas.tabIndex = 0;
-    canvas.setAttribute('aria-label', (space ? 'ISS globe.' : 'Earthquake globe.') + ' Drag or use arrow keys to rotate. Plus and minus zoom. Home resets.');
+    canvas.setAttribute('aria-label', space
+      ? 'ISS globe. Drag or use arrow keys to rotate. Plus and minus zoom. Home resets.'
+      : 'Earthquake globe. Drag or use arrow keys to rotate. Plus and minus zoom. Enter selects an event. Home resets.');
     const axes = node('div', 'quake-globe-coordinates');
     axes.setAttribute('aria-hidden', 'true');
     const heading = node('div', 'quake-globe-title', space ? 'ISS • ORBIT VIEW' : 'USGS • WORLD VIEW');
     const credit = node('span', 'quake-globe-credit', 'Coastlines: Natural Earth');
     viewport.append(canvas, heading, axes, credit);
-    const readout = node('div', 'quake-globe-readout', 'Drag to rotate · Select an event to locate it');
+    const instructions = space ? 'Drag to rotate · Select the ISS marker to center it' : 'Drag to rotate · Select a marker for event details';
+    const readout = node('div', 'quake-globe-readout', instructions);
     readout.setAttribute('role', 'status');
     const tools = node('div', 'quake-globe-controls');
     const control = (value, label, run) => {
@@ -58,6 +61,7 @@ window.AfterglowQuakeGlobe = (() => {
     let points = [];
     let hits = [];
     let selected;
+    let initialized = false;
     let gesture;
     let frame;
     const ctx = canvas.getContext('2d');
@@ -67,7 +71,8 @@ window.AfterglowQuakeGlobe = (() => {
     control('Reset', 'Reset globe view', () => {
       Object.assign(view, initial);
       selected = undefined;
-      readout.textContent = 'Drag to rotate · Select an event to locate it';
+      readout.textContent = instructions;
+      onSelect?.();
       schedule();
     });
 
@@ -212,21 +217,33 @@ window.AfterglowQuakeGlobe = (() => {
       schedule();
     }
 
+    function select(item, center) {
+      selected = item;
+      if (center) {
+        view.lon = item.event.lon;
+        view.lat = clamp(item.event.lat, -85, 85);
+      }
+      readout.textContent = space ? item.event.title : instructions;
+      onSelect?.(item.event);
+      schedule();
+    }
+
     function locate(event) {
       const item = points.find((point) => point.event === event);
-      if (!item) return;
-      selected = item;
-      view.lon = event.lon;
-      view.lat = clamp(event.lat, -85, 85);
-      readout.textContent = space ? event.title : 'M ' + event.magnitude.toFixed(1) + ' · ' + event.title;
-      schedule();
+      if (item) select(item, true);
     }
 
     function setEvents(events) {
       const selectedKey = selected?.event.key;
       points = events.filter(valid).map((event) => ({ event, position: vertex(event.lon, event.lat) }));
       selected = selectedKey ? points.find(({ event }) => event.key === selectedKey) : undefined;
-      if (!selected) readout.textContent = space ? 'Drag to rotate · Select the ISS marker to center it' : 'Drag to rotate · Select an event to locate it';
+      if (!space && !initialized && points.length) {
+        initialized = true;
+        view.lon = points[0].event.lon;
+        view.lat = clamp(points[0].event.lat, -85, 85);
+      }
+      if (!selected) readout.textContent = instructions;
+      onSelect?.(selected?.event);
       schedule();
     }
 
@@ -243,11 +260,11 @@ window.AfterglowQuakeGlobe = (() => {
           distance = delta;
         }
       }
-      if (nearest) locate(nearest.event);
+      if (nearest) select(nearest, space);
     }
 
     canvas.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || gesture) return;
+      if (event.button !== 0 || event.ctrlKey || gesture) return;
       canvas.setPointerCapture(event.pointerId);
       gesture = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, distance: 0 };
     });
@@ -262,7 +279,7 @@ window.AfterglowQuakeGlobe = (() => {
     });
     canvas.addEventListener('pointerup', (event) => {
       if (gesture?.pointerId !== event.pointerId) return;
-      if (gesture.distance < 3) pick(event);
+      if (gesture.distance < 3 && !event.ctrlKey) pick(event);
       gesture = undefined;
     });
     for (const type of ['pointercancel', 'lostpointercapture']) {
@@ -276,6 +293,9 @@ window.AfterglowQuakeGlobe = (() => {
       else if (event.key === '+' || event.key === '=') zoom(.2);
       else if (event.key === '-') zoom(-.2);
       else if (event.key === 'Home') tools.lastElementChild.click();
+      else if (!space && event.key === 'Enter' && points.length) {
+        select(points[(points.indexOf(selected) + 1) % points.length], true);
+      }
       else return;
       event.preventDefault();
     });

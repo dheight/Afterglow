@@ -17,7 +17,7 @@ const { createLocalServices, MAX_NZB_BYTES, MAX_IMMICH_BYTES, immichTypes } = re
 const { createHomeAssistant } = require('./home-assistant.cjs')
 const { createLifx } = require('./lifx.cjs')
 const { createLifxRoomEngine } = require('./lifx-room-engine.cjs')
-const { createMonsterChroma } = require('./monster-chroma.cjs')
+const { createRoomScreenCapture } = require('./room-screen-capture.cjs')
 const { createLanControls } = require('./lan-controls.cjs')
 const { readNeighbors } = require('./network-neighbors.cjs')
 const { createZwave } = require('./zwave.cjs')
@@ -52,8 +52,8 @@ const apiCache = new Map()
 let previousCpu
 const gpuTelemetry = createGpuTelemetry()
 const lifx = createLifx()
-const monsterChroma = createMonsterChroma({ fetch: (...args) => globalThis.fetch(...args) })
-const lifxRoom = createLifxRoomEngine({ desktopCapturer, screen, lifx, chroma: monsterChroma })
+const screenCapture = createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain })
+const lifxRoom = createLifxRoomEngine({ desktopCapturer, screenCapture, screen, lifx })
 const lanControls = createLanControls({
   fetch: (...args) => globalThis.fetch(...args),
   readConfig: () => settings.lanControls,
@@ -113,11 +113,15 @@ function getDisplay() {
 }
 
 function resizeOverlay() {
-  if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.setBounds(getDisplay().bounds)
+  if (!overlayWindow || overlayWindow.isDestroyed()) return
+  const next = getDisplay().bounds
+  const current = overlayWindow.getBounds?.() ?? overlayWindow.getContentBounds?.()
+  if (!current || ['x', 'y', 'width', 'height'].some((key) => current[key] !== next[key])) overlayWindow.setBounds(next)
 }
 
 function showOverlay() {
   if (!overlayWindow || overlayWindow.isDestroyed()) return
+  if (!overlayWindow.isVisible()) lifxRoom.deferScreenCapture()
   resizeOverlay()
   overlayWindow.show()
   overlayWindow.focus()

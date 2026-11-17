@@ -4,7 +4,16 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { withBrowser } from './browser-harness.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const fixture = `globalThis.overlayAPI = {
+const fixture = `globalThis.qaStoppedRooms = [];
+globalThis.qaRoomSession = null;
+globalThis.overlayAPI = {
+  getLifxRoomDisplays: async () => [{ id: 'qa-display', name: 'QA display', width: 1440, height: 900 }],
+  getLifxRoomStatus: async () => qaRoomSession ?? {},
+  startLifxRoom: async ({ roomId, mode }) => { qaRoomSession = { roomId, mode, updating: 1 }; },
+  stopLifxRoom: async (id) => {
+    qaStoppedRooms.push(id);
+    if (qaRoomSession?.roomId === id) qaRoomSession = null;
+  },
   getHotkey: async () => 'Shift+Tab',
   fetchWidget: async () => ({ current: { temperature_2m: 64, weather_code: 0 } }),
 };`;
@@ -90,6 +99,7 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
 
   await click(clock + ' [data-widget-action="hide-title"]');
   await waitFor(`getComputedStyle(document.querySelector('${title}')).display === 'none'`);
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('${clock}'), '::after').content`), 'none');
   view = await box();
   await mouse('mouseMoved', view.x + 20, view.y + 20 * scale);
   await waitFor(`getComputedStyle(document.querySelector('${title}')).display !== 'none'`, 6200);
@@ -97,6 +107,7 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   await waitFor(`Math.abs(${rect(clock)}.width - ${initial.width}) < 1`);
   assert.deepEqual(await worldGeometry(), dragged);
   assert.deepEqual(await evaluate(rect('.overlay-bar')), bar);
+  await waitFor(`getComputedStyle(document.querySelector('${title}')).display === 'none'`);
   const unzoomed = await box();
   const titleAt = {x: unzoomed.x + unzoomed.width - 22, y: unzoomed.y + 15};
   await evaluate(`overlayAPI.getPointerPosition = async () => (${JSON.stringify(titleAt)})`);
@@ -109,6 +120,109 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   await click('#restore-titles');
   await click('#settings-close');
   await waitFor(`!document.querySelector('${clock}').classList.contains('title-hidden')`);
+
+  const closeClock = clock + ' [data-widget-action="close"]';
+  const ctrlClick = async (x, y, button, buttons) => {
+    const input = {x, y, button, clickCount: 1, modifiers: 2};
+    await command('Input.dispatchMouseEvent', { ...input, type: 'mousePressed', buttons });
+    await command('Input.dispatchMouseEvent', { ...input, type: 'mouseReleased', buttons: 0 });
+  };
+  await ctrlClick(...await center(closeClock), 'left', 1);
+  const fitted = await box();
+  const workspace = await evaluate(rect('#workspace'));
+  near(fitted.x + fitted.width / 2, workspace.x + workspace.width / 2, 'Widget fit center x');
+  near(fitted.y + fitted.height / 2, workspace.y + workspace.height / 2, 'Widget fit center y');
+  await ctrlClick(...await center(title), 'right', 2);
+  const cards = await evaluate('Array.from(document.querySelectorAll(".widget"), card => card.getBoundingClientRect().toJSON())');
+  assert.ok(cards.length > 1);
+  assert.ok(cards.every(card => card.left > workspace.x && card.right < workspace.x + workspace.width &&
+    card.top > workspace.y && card.bottom < workspace.y + workspace.height));
+
+  await click('#canvas-reset');
+  const notes = '[data-widget-type="notes"]';
+  await evaluate(`(() => {
+    const input = document.querySelector('${notes} textarea');
+    input.value = 'Keep this after closing';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await click(notes + ' [data-widget-action="close"]');
+  await waitFor(`!document.querySelector('${notes}')`);
+  await command('Page.reload');
+  await waitFor(`document.querySelector('${clock}') && !document.querySelector('${notes}')`);
+  await click('#widget-add');
+  await click('[data-add-widget="notes"]');
+  await waitFor(`document.querySelector('${notes} textarea')?.value === 'Keep this after closing'`);
+  console.log('Ctrl-click on a title-bar control fit the widget, Ctrl-right-click fit the layout, and closed Notes settings survived reload and re-add.');
+
+  await click('#layout-add');
+  await evaluate('document.querySelector("#layout-name").value = "Room QA"');
+  await click('#layout-submit');
+  const room = '[data-widget-type="lifx-room"]';
+  const addRoom = async () => {
+    await click('#widget-add');
+    await evaluate('document.querySelector("[data-add-widget=lifx-room]").click()');
+    await waitFor(`document.querySelector('${room}') && !document.querySelector('${room}').classList.contains('entering')`);
+    return evaluate(`document.querySelector('${room}').dataset.widgetId`);
+  };
+  await evaluate(`(() => {
+    const fetchWidget = overlayAPI.fetchWidget;
+    overlayAPI.fetchWidget = (type, options) => type === 'lifx'
+      ? Promise.resolve({ lights: [{ id: '000000000001', label: 'QA bulb', power: true }] })
+      : fetchWidget(type, options);
+  })()`);
+  const firstRoom = await addRoom();
+  const roomControl = (label) => `document.querySelector('${room} [aria-label="${label}"]')`;
+  const roomButton = (label) => `Array.from(document.querySelectorAll('${room} button')).find(button => button.textContent === '${label}')`;
+  await evaluate(`globalThis.qaRoomView = document.querySelector('${room} .lifx-room')`);
+  await waitFor(`Boolean(${roomButton('Place QA bulb')})`);
+  await evaluate(`${roomButton('Place QA bulb')}.click()`);
+  await waitFor(`${roomControl('Screen sync display')}.querySelector('[value="qa-display"]')`);
+  await evaluate(`(() => {
+    for (const [input, value] of [[${roomControl('Room effect')}, 'screen'],
+      [${roomControl('Screen sync display')}, 'qa-display'], [${roomControl('Room view height')}, '252']]) {
+      input.value = value;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  })()`);
+  await evaluate(`${roomButton('Start effect')}.click()`);
+  await waitFor('qaRoomSession?.mode === "screen"');
+
+  await click('#layout-tabs button:first-of-type');
+  await waitFor(`!document.querySelector('${room}')`);
+  assert.equal(await evaluate('qaRoomView.isConnected && qaRoomView.getClientRects().length === 0'), true);
+  assert.equal(await evaluate('qaRoomSession.mode'), 'screen');
+
+  const secondRoom = await addRoom();
+  assert.notEqual(secondRoom, firstRoom);
+  assert.equal(await evaluate(`qaRoomView === document.querySelector('${room} .lifx-room')`), true);
+  assert.equal(await evaluate(`${roomControl('Room view height')}.value`), '252');
+  await click('#layout-tabs button:last-of-type');
+  assert.equal(await evaluate(`qaRoomView === document.querySelector('${room} .lifx-room')`), true);
+  await click(room + ' [data-widget-action="close"]');
+  await waitFor(`!document.querySelector('${room}')`);
+  assert.equal(await evaluate('qaRoomSession.mode'), 'screen');
+
+  await click('#layout-tabs button:first-of-type');
+  await waitFor(`Boolean(${roomButton('Stop')}) && !${roomButton('Stop')}.disabled`);
+  await evaluate(`${roomButton('Stop')}.click()`);
+  await waitFor('qaRoomSession === null && qaStoppedRooms.length === 1');
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('${room} label')).find(label =>
+    label.textContent === 'TV lower edge above floor (ft)').querySelector('input').value`), '2.00');
+  assert.equal(await evaluate(`document.querySelector('${room}').textContent.includes('70-inch TV')`), true);
+
+  const roomMap = room + ' .lifx-room-map';
+  const inlineRoomMap = await evaluate(rect(roomMap));
+  await evaluate(`${roomButton('Expand room view')}.click()`);
+  const enlargedRoomMap = await evaluate(rect(roomMap));
+  assert.ok(enlargedRoomMap.width > inlineRoomMap.width);
+  assert.ok(enlargedRoomMap.height > inlineRoomMap.height);
+  await evaluate(`${roomButton('Close expanded view')}.click()`);
+  await waitFor(`document.querySelector('${roomMap}').closest('dialog') === null`);
+
+  await command('Page.reload');
+  await waitFor(`${roomControl('Room view height')}?.value === '252'`);
+  assert.equal(await evaluate(`${roomControl('Room effect')}.value`), 'screen');
+  console.log('Room Studio shared controls and the screen sync session across layouts, continued without a visible widget, and saved shared settings through reload.');
 
   assert.deepEqual(errors, []);
   console.log('Left Alt anchored zoom, right Alt isolation, both pan gestures, zoomed widget drag, zoomed title recovery, camera reset, stationary native-pointer fallback, and manual restoration passed.');

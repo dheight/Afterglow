@@ -43,7 +43,7 @@
   display: flex;
   gap: 4px;
 }
-.quake-globe-controls button, .quake-globe-locate {
+.quake-globe-controls button {
   padding: 3px 7px;
   font-size: 11px;
 }
@@ -51,7 +51,13 @@
   color: var(--muted);
   font-size: 11px;
 }
-.quake-event-row .quake-globe-locate {
-  justify-self: start;
-}
 .feed-widget:has(.quake-globe) { container-type: inline-size; }
+.widget-content > .quake-feed:has(.quake-globe) > .feed-data {
+  flex: 0 0 auto;
+}
+.widget-content > .quake-feed:has(.quake-globe) > .feed-data[hidden] {
+  display: none;
+}
+.widget-content > .quake-feed .quake-globe-view {
+  min-height: 0;
+}

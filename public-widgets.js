@@ -34,9 +34,18 @@ window.AfterglowPublicWidgets = (() => {
 
     const state = widget.extra ??= {};
     const type = widget.type;
-    let latestQuake;
-    const globe = type === 'quakes' ? window.AfterglowQuakeGlobe?.create({ node, button }) : null;
-    if (globe) root.insertBefore(globe.root, data);
+    const quakeDetails = (event) => {
+      data.replaceChildren();
+      data.hidden = !event;
+      if (event) data.append(quakeRow(event));
+    };
+    const globe = type === 'quakes' ? window.AfterglowQuakeGlobe?.create({ node, button, onSelect: quakeDetails }) : null;
+    if (globe) {
+      root.classList.add('quake-feed');
+      data.hidden = true;
+      data.setAttribute('aria-live', 'polite');
+      root.insertBefore(globe.root, data);
+    }
     let generation = 0;
     let busy = false;
     const link = (title, url) => {
@@ -55,6 +64,9 @@ window.AfterglowPublicWidgets = (() => {
       if (detail) item.append(node('span', 'widget-caption', detail));
       return item;
     };
+    const quakeRow = (event) => row(event.title || 'Earthquake', [
+      Number.isFinite(event.magnitude) ? 'M ' + event.magnitude.toFixed(1) : '', date(event.time),
+    ].filter(Boolean).join(' · '), event.url);
     const featured = (heading, caption) => {
       const item = node('div', 'feed-feature');
       item.append(node('strong', '', heading), node('span', '', caption));
@@ -107,25 +119,12 @@ window.AfterglowPublicWidgets = (() => {
         }
       } else if (type === 'quakes') {
         const events = payload.events || [];
+        if (globe) {
+          globe.setEvents(events);
+          return events.some(globe.canLocate) ? '' : 'No mappable events in this feed.';
+        }
         if (!events.length) data.append(row('No events in this feed'));
-        globe?.setEvents(events);
-        const latest = events.find((event) => globe?.canLocate(event));
-        const key = latest && (latest.key || latest.time + ':' + latest.lat + ':' + latest.lon);
-        if (latest && key !== latestQuake) {
-          latestQuake = key;
-          globe.locate(latest);
-        }
-        for (const event of events) {
-          const info = row(event.title || 'Earthquake', [Number.isFinite(event.magnitude) ? 'M ' + event.magnitude.toFixed(1) : '', date(event.time)].filter(Boolean).join(' · '), event.url);
-          if (globe?.canLocate(event)) {
-            info.classList.add('quake-event-row');
-            const locate = button('Locate on globe', 'quake-globe-locate');
-            locate.setAttribute('aria-label', 'Locate ' + event.title + ' on the globe');
-            locate.addEventListener('click', () => globe.locate(event));
-            info.append(locate);
-          }
-          data.append(info);
-        }
+        for (const event of events) data.append(quakeRow(event));
       } else if (type === 'githubstatus') {
         const feature = featured(payload.description || 'Status unknown', 'GitHub Status');
         feature.dataset.indicator = payload.indicator || 'none';
@@ -159,8 +158,7 @@ window.AfterglowPublicWidgets = (() => {
           ? { latitude: location.latitude, longitude: location.longitude }
           : type === 'releases' ? { repository: state.repository || 'electron/electron' } : undefined);
         if (id !== generation) return;
-        show(payload);
-        status.textContent = '';
+        status.textContent = show(payload) || '';
       } catch (error) {
         if (id === generation) status.textContent = String(error?.message || 'Feed unavailable.').replace(/^Error invoking remote method .*?: (?:Error: )?/, '');
       } finally { if (id === generation) busy = false; }

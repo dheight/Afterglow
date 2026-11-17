@@ -173,6 +173,41 @@ function createLifx({ socketFactory = createSocket, readInterfaces = networkInte
     return scan
   }
 
+  function colorPayload({ hue, saturation, brightness, kelvin }, transitionMs) {
+    const payload = Buffer.alloc(13)
+    payload.writeUInt16LE(Math.round(hue * 65536 / 360) % 65536, 1)
+    payload.writeUInt16LE(Math.round(saturation * 65535 / 100), 3)
+    payload.writeUInt16LE(Math.round(brightness * 65535 / 100), 5)
+    payload.writeUInt16LE(kelvin, 7)
+    payload.writeUInt32LE(transitionMs, 9)
+    return payload
+  }
+
+  let screenSocket
+  let screenSequence = 0
+  const screenSource = randomInt(2, 0x100000000)
+
+  async function sendScreenColor({ id, brightness, color }, transitionMs) {
+    const device = devices.get(id)
+    if (!device || !device.light.power) return false
+    if (!screenSocket) {
+      const socket = socketFactory('udp4')
+      socket.unref()
+      socket.on('error', () => {
+        if (screenSocket === socket) screenSocket = undefined
+        try { socket.close() } catch {}
+      })
+      screenSocket = socket
+    }
+    const updated = { ...device.light, hue: color.hue, saturation: color.saturation, brightness, kelvin: color.kelvin ?? device.light.kelvin }
+    const packet = encodePacket({ source: screenSource, sequence: screenSequence++ % 256, type: 102,
+      target: id, payload: colorPayload(updated, transitionMs) })
+    await new Promise((resolve, reject) => screenSocket.send(packet, device.port, device.address,
+      (error) => error ? reject(error) : resolve()))
+    if (devices.get(id) === device && !changing.has(id)) device.light = updated
+    return true
+  }
+
   async function command(id, change) {
     if (scan) await scan
     const device = devices.get(id)
@@ -186,12 +221,7 @@ function createLifx({ socketFactory = createSocket, readInterfaces = networkInte
     }
     const commands = []
     if (brightness !== undefined || color !== undefined) {
-      const payload = Buffer.alloc(13)
-      payload.writeUInt16LE(Math.round(updated.hue * 65536 / 360) % 65536, 1)
-      payload.writeUInt16LE(Math.round(updated.saturation * 65535 / 100), 3)
-      payload.writeUInt16LE(Math.round(updated.brightness * 65535 / 100), 5)
-      payload.writeUInt16LE(updated.kelvin, 7)
-      payload.writeUInt32LE(80, 9)
+      const payload = colorPayload(updated, 250)
       commands.push({ type: 102, payload, state: {
         ...previous, hue: updated.hue, saturation: updated.saturation, brightness: updated.brightness, kelvin: updated.kelvin,
       } })
@@ -243,7 +273,7 @@ function createLifx({ socketFactory = createSocket, readInterfaces = networkInte
     return next
   }
 
-  return { lights, setLight }
+  return { lights, setLight, sendScreenColor }
 }
 
 module.exports = { createLifx, encodePacket, decodePacket, readColor, broadcastAddresses }

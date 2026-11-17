@@ -7,11 +7,11 @@ Press **Shift+Tab** to toggle the overlay. Use borderless windowed or windowed g
 ## Widgets and layouts
 
 - Add widgets from the top bar, drag by their title bars, and resize from any edge or corner.
-- Drop one title bar onto another to make a tabbed group. Drag a tab away from its group to pull it out. Layouts store groups, widget settings, sizes, positions, zoom and pan independently.
+- Drop one title bar onto another to make a tabbed group. Drag a tab away from its group to pull it out. Layouts store groups, widget settings, sizes, positions, zoom and pan independently. LIFX Room Studio shares its room and lighting settings across layouts.
 - Hold the pointer over the original title-bar strip for two seconds to reveal it. Resizing suppresses the hover timer. To recover every title bar in a layout manually, use **Settings → Widgets → Restore all title bars in this layout**. Hold **Ctrl** while scrolling over widget content to zoom it.
-- **Ctrl+middle-click** on a widget resets that widget's zoom. On empty canvas it resets the overlay to 100%. **Ctrl+left-click** a widget to fit it in view, or **Ctrl+right-click** to fit every widget in the layout.
+- **Ctrl+middle-click** on a widget resets that widget's zoom. On empty canvas it resets the overlay to 100%. **Ctrl+left-click** a widget or its title bar to fit the whole widget in view, or **Ctrl+right-click** to fit every widget in the layout.
 - Hold **Left Alt** and scroll to zoom the entire canvas around the cursor. Hold the middle mouse button or both primary mouse buttons and drag to pan. Each layout remembers its own zoom and position. Click the zoom percentage to reset the canvas view.
-- Use the top bar's **+** and **−** to add or delete layouts. A widget type present in both layouts moves to its new layout position.
+- Use the top bar's **+** and **−** to add or delete layouts. A widget type present in both layouts moves to its new layout position. Closing and re-adding a widget restores its saved settings for that layout.
 - Choose tinted, clear, or frosted widget glass in Settings. Each theme has distinct background-only effects. Use Background motion to select Full, Soft, or Off.
 - Set a theme, solid color, image, animated image, or muted looping video in Settings. Keep selected media files in their original locations. Playback depends on the file's codec.
 - Text in widgets can be selected and copied. External links open in the default browser.
@@ -28,7 +28,7 @@ Press **Shift+Tab** to toggle the overlay. Use borderless windowed or windowed g
 | Calendar | Local month grid. Optionally show the next 14 days of events from the Google account's primary calendar. |
 | Crypto Prices, Hacker News | CoinGecko USD prices and Hacker News top stories. |
 | Steam | Public Steam news for a store app ID, with a link to the game's store page. |
-Previously added Media Player, Spotify, YouTube, and PlayStation widgets are still available in saved layouts.
+Previously added Media Player, Spotify, YouTube, and PlayStation widgets are still available in saved layouts. Spotify previews embedded content. Desktop playback controls for Spotify and MusicBee and separate always-on-top widget windows remain open requests.
 
 ### Google Calendar sign-in
 
@@ -65,7 +65,7 @@ Open **Settings → Connections** to change service ports or enter credentials. 
 
 - Synthwave has three alternating neon ripple patterns with color shifts and reflected arcs at widget edges. The waves are clipped to the background.
 - LIFX Lights reflows into columns as the widget widens. Drag on the color wheel to set hue and saturation. Arrow keys change hue and Shift + arrows change saturation.
-- LIFX Room lets you position lamps in 3D and run spatial effects, a local audio-file visualizer, or display-based color sync. Choose a mode and start it explicitly. Screen pixels are sampled locally on a 200 ms update interval, subject to device response time. Set independent minimum and maximum brightness limits for effects.
+- LIFX Room lets you position lamps in 3D and run spatial themes and effects, a local audio-file visualizer, or display-based color sync. Choose a mode and start it explicitly. Set independent minimum and maximum brightness limits for effects.
 - Network attempts local reverse-DNS names and highlights newly observed devices. Some devices supply no name.
 - Z-Wave requires a compatible Z-Wave JS server and a paired controller. Enter its address under Connections.
 - Earthquakes has a draggable world globe. Weather has a regional map with model wind, temperature, and precipitation layers. RSS Reader offers technology, gaming, and world-news presets.
@@ -78,9 +78,17 @@ Open **Settings → Connections** to change service ports or enter credentials. 
 
 ### Unpackaged changes
 
-LIFX Room Studio defaults to an approximate 3D trace of the supplied apartment plan. The room dimensions remain manually adjustable. LIFX Lights cards can be reordered from their handles. Widgets can be resized from all edges and corners. Hidden title bars reveal only while idle and their temporary reveal expires unless made permanent.
+LIFX Room Studio defaults to an approximate 3D trace of the supplied apartment plan. You can adjust the room dimensions and save the floorplan zoom. Room settings and the active lighting session are shared across layouts. A running session continues when you switch to a layout without Room Studio. Each layout keeps its own Room Studio widget size and position. LIFX Lights cards can be reordered from their handles. Widgets can be resized from all edges and corners. Hidden title bars reveal only while idle and their temporary reveal expires unless made permanent.
+
+The floor plan zoom ranges from 50% to 200% independently of room view height. **Expand room view** opens the larger editor. Room dimensions and TV mounting height are in feet, and the TV diagonal is fixed at 70 inches.
+
+**Screen sync** extends the prominent colors beside each fixture’s mapped screen position. You can override a fixture’s sampling position from its placement controls. **Concert** draws from the full screen palette and uses it in position-aware patterns. **Auto**, **Smooth**, and **Energetic** vary the show’s pacing and intensity.
+
+**Frame-driven stream** targets 30 fps, with the measured sample interval shown in Room Studio. If you need to switch capture methods, stop the effect and select **Continuous stream** or **Snapshots**. Capture performance depends on the display and the host.
 
 Space keeps one globe with independent ISS, Launches and Catalog toggles. Maps resize with their widgets and use distinct land/water fills. U.S. state outlines and local Oregon/Washington county outlines in closer Air Traffic views use U.S. Census boundaries distributed by us-atlas.
+
+Earthquakes gives the map most of the widget. Select a marker to see the event's location, magnitude, local time, and USGS link. Press Enter on the globe to cycle through events, or choose Reset to clear the selected event.
 
 Background effects now randomly select a scene from the active theme and prevent immediate repeats. Forest includes falling leaves, scurrying animals, swaying branches and rockfall. Mountain includes clouds, grass, rockfall and snow. Music adds stage lighting, equalizers and mirror-ball glints. Cyber adds code rain, rotating gears and scanner sweeps. Synthwave retains its masked seismic ripples.
 

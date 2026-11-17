@@ -14,6 +14,19 @@
 .lifx-room-slider output { text-align:right; color:var(--accent); }
 .lifx-room-dimensions summary { cursor:pointer; color:var(--accent); font-size:11px; }
 .lifx-room-dimension-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:6px 0; }
+.lifx-room-dimension-grid[hidden] { display:none; }
 .lifx-room-dimension-grid label { display:grid; gap:3px; font-size:11px; }
 .lifx-room-dimension-grid input { width:100%; min-width:0; }
 .lifx-room-status { margin:0; }
+.lifx-room-sample { flex:none; width:14px; height:14px; border:1px solid var(--line); border-radius:3px; }
+.lifx-room-map-view { display:grid; gap:7px; min-width:0; }
+.lifx-room-expanded { width:min(1120px,calc(100vw - 32px)); height:min(780px,calc(100dvh - 44px)); max-width:none; max-height:none; }
+.lifx-room-expanded[open] { display:grid; grid-template-rows:auto minmax(0,1fr); gap:12px; }
+.lifx-room-expanded-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(185px,25%); gap:12px; min-height:0; }
+.lifx-room-expanded .lifx-room-map-view { grid-template-rows:auto minmax(0,1fr) auto auto; min-height:0; }
+.lifx-room-expanded .lifx-room-map { height:100% !important; min-height:0; }
+.lifx-room-expanded .lifx-room-inline-size,.lifx-room-expanded .lifx-room-expand-trigger { display:none; }
+.lifx-room-expanded-controls { display:grid; align-content:start; gap:10px; overflow:auto; }
+@media (max-width:680px) {
+  .lifx-room-expanded-body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(0,30%); }
+}

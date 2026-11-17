@@ -1,6 +1,6 @@
 # Afterglow Overlay project state
 
-The project is a Windows-first Electron desktop overlay. The default toggle is Shift+Tab. Widget state is independent for each layout.
+The project is a Windows-first Electron desktop overlay. The default toggle is Shift+Tab. Widget state is independent for each layout. LIFX Room Studio shares configuration and its active lighting session across layouts.
 
 ## File ownership
 
@@ -109,14 +109,24 @@ Only the listed owner edits a file while work is active. QA sends bugs to the co
 
 | ID | Request | Status |
 | --- | --- | --- |
-| T32 | Raise LIFX Room sampling from 520 ms to 200 ms and add a persisted minimum brightness alongside the existing maximum | Implemented in source. Runtime and device validation pending |
-| T33 | Save zoom and pan independently per layout. Add Ctrl+middle-click reset, Ctrl+left-click widget fit, and Ctrl+right-click layout fit | Implemented in source. Browser verification pending |
+| T32 | Improve LIFX Room screen sync sampling and persist minimum and maximum brightness | User reported a clear improvement with frame-driven capture and prominent local colors. Simulated fallback and color checks passed. Native frame rate and end-to-end latency remain unmeasured |
+| T33 | Save zoom and pan independently per layout. Add Ctrl+middle-click reset, Ctrl+left-click widget fit, and Ctrl+right-click layout fit | Browser smoke verified widget and layout fit from title bars |
 | T34 | Keep the regional Weather Map's geographic projection proportional as its widget is resized | Implemented in source. Visual verification pending |
-| T35 | Correct the LIFX apartment model proportions and make its room-view canvas independently resizable | Approximate 2:1 apartment proportions and a saved room-view size control implemented. Floorplan geometry still needs visual review |
+| T35 | Correct the LIFX apartment model proportions and make its room-view canvas independently resizable | Approximate 2:1 apartment proportions, saved room-view height, and independently saved floorplan zoom implemented. Floorplan geometry still needs visual review |
 | T36 | Make theme effects react to widget frames and move between widgets, including Dracula bats and Forest animals | Existing effects have theme-specific motifs and widget clipping. Cross-widget interactions still need implementation and review |
 | T37 | Give each RSS feed its own widget and show feed images. Add artwork to Radarr, Sonarr, Lidarr, and NZBGet cards | Outstanding |
 | T38 | Add a Reddit media slideshow for subreddit or user posts, with available signed-in age-restricted access | Outstanding |
-| T39 | Pop widgets into their own always-on-top windows that minimize normally and return to the overlay when closed | Outstanding |
+| T39 | Pop widgets into their own always-on-top windows that minimize normally and return to the overlay when closed | Outstanding. The main overlay window has always-on-top behavior |
 | T40 | Review outstanding data feeds, including freight rail activity near Boardman, and add sources where usable live data exists | Outstanding |
+| T41 | Control Spotify and MusicBee desktop playback | Outstanding. Saved layouts support legacy Spotify embeds |
 
-The latest source edits are committed directly on `main`. This session has no local build or test runner, so the edits above are not yet runtime-verified. The Windows build remains unchanged.
+## Local follow-up
+
+The local review began on main at 0e54e69 with an untracked node_modules directory. The pull was skipped and the directory was preserved. Source changes in this pass have no packaged build.
+
+- Canvas smoke in Edge covered widget fit from the title-bar close control, layout fit from the title bar, and Notes settings surviving close, reload, and re-add.
+- Room Studio shares its settings and session across layouts. Migration prefers the active layout’s saved Room Studio settings when available.
+- Canvas smoke also verified that Room Studio keeps the same controls and session across layouts, including a layout with no Room Studio widget.
+- Edge smoke verified that Earthquakes centers on the most recent event on arrival and opens event details only after selection. Refresh retains the selected event and map orientation when the event remains available.
+- Syntax checks and the main-process, grouping, and calendar smoke suites passed. The broader overlay and widget suites hit stale fixture expectations for the north resize grip and the Calendar details selector.
+- Added fake-clock coverage for screen-sync cadence, command staggering, bitmap reuse, powered-light refresh, and stopping with pending commands. The new engine test has not run because the local shell is unavailable. Live hardware validation is pending.

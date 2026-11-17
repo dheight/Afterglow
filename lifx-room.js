@@ -2,37 +2,46 @@
 
 window.AfterglowLifxRoom = (() => {
   const registry = { 'lifx-room': { title: 'LIFX Room Studio', icon: '◈', caption: 'Place lights in 3D and run spatial effects', width: 560, height: 560, category: 'Smart home' } };
-  const modes = { aurora: 'Aurora', pulse: 'Spatial pulse', chase: 'Neon chase', dusk: 'Warm dusk', screen: 'Screen sync', audio: 'Audio-file visualizer' };
+  const modes = { aurora: 'Aurora', pulse: 'Spatial pulse', chase: 'Neon chase', dusk: 'Warm dusk', concert: 'Concert',
+    spotlight: 'Spotlight sweep', ripple: 'Room ripple', comet: 'Comet orbit', cascade: 'Color cascade',
+    embers: 'Warm embers', ocean: 'Deep ocean', ultraviolet: 'Ultraviolet', screen: 'Screen sync', audio: 'Audio-file visualizer' };
   const clamp = (x, lower, upper) => Math.min(upper, Math.max(lower, x));
+  const METERS_PER_FOOT = .3048;
+  const TV_DIAGONAL_INCHES = 70;
   const MONSTER_ID = 'monster-neon';
 
-  // Approximate plan traced from the supplied perspective illustration.
-  // Coordinates use the same normalized floor space as the light fixtures.
-  const apartmentOutline = [[.02,.15],[.31,.15],[.31,.02],[.98,.02],[.98,.98],[.02,.98]];
+  // Trace the supplied plan in its top-down orientation. The TV is on its left exterior wall.
+  const livingRoomBounds = { front: .05, back: .43, left: .97, right: .57 };
+  const livingRoomOutline = [[0,0],[1,0],[1,1],[0,1]];
+  function apartmentToLivingRoom(x, y) {
+    const { left, right, back, front } = livingRoomBounds;
+    return [(y - left) / (right - left), (x - front) / (back - front)];
+  }
+  const apartmentOutline = [[.05,.16],[.30,.16],[.30,.03],[.64,.03],[.64,.06],[.96,.06],[.96,.97],[.05,.97]];
   const apartmentRooms = [
-    ['Living / dining', .02,.38,.44,.98, '#507793'],
-    ['Kitchen', .02,.15,.31,.38, '#577f7d'],
-    ['Bedroom', .31,.02,.52,.51, '#726298'],
-    ['Bedroom', .52,.02,.74,.51, '#726298'],
-    ['Bedroom', .74,.02,.98,.48, '#726298'],
-    ['Hall', .31,.51,.83,.65, '#587387'],
-    ['Utility', .44,.65,.61,.98, '#526e78'],
-    ['Bath', .61,.65,.80,.98, '#4c827e'],
-    ['Bath / storage', .83,.48,.98,.98, '#4c827e'],
+    ['Kitchen', .05,.16,.30,.57, '#577f7d'],
+    ['Bedroom', .30,.03,.48,.48, '#726298'],
+    ['Bedroom', .48,.03,.64,.48, '#726298'],
+    ['Bedroom', .64,.06,.96,.47, '#726298'],
+    ['Hall', .43,.48,.80,.65, '#587387'],
+    ['Utility', .43,.65,.60,.97, '#526e78'],
+    ['Bath', .60,.65,.80,.97, '#4c827e'],
+    ['Bath', .80,.47,.96,.76, '#4c827e'],
+    ['Storage', .80,.76,.96,.97, '#526e78'],
   ];
   const apartmentWalls = [
-    [.31,.15,.31,.50], [.52,.02,.52,.51], [.74,.02,.74,.48],
-    [.31,.51,.36,.51], [.42,.51,.56,.51], [.62,.51,.74,.51],
-    [.74,.48,.83,.48], [.89,.48,.98,.48],
-    [.44,.65,.50,.65], [.56,.65,.65,.65], [.71,.65,.80,.65],
-    [.44,.65,.44,.98], [.61,.65,.61,.98], [.80,.65,.80,.98],
-    [.83,.48,.83,.72], [.83,.76,.98,.76],
+    [.30,.16,.30,.48], [.48,.03,.48,.48], [.64,.06,.64,.48],
+    [.30,.48,.40,.48], [.45,.48,.55,.48], [.60,.48,.69,.48], [.75,.47,.96,.47],
+    [.43,.65,.49,.65], [.54,.65,.66,.65], [.71,.65,.80,.65],
+    [.43,.65,.43,.97], [.60,.65,.60,.97], [.80,.47,.80,.62], [.80,.68,.80,.97],
+    [.80,.76,.96,.76],
   ];
 
-  function render(content, widget, { node, button, save, api }) {
+  function render(content, widget, { node, button, save, api, isCanvasInteracting = () => false }) {
     const state = widget.extra ??= {};
     const fixtures = state.fixtures ??= {};
     const dimensions = state.dimensions ??= { x: 8, y: 4, z: 2.5 };
+    const tv = state.tv ??= { bottomInches: 24 };
     state.mode = Object.hasOwn(modes, state.mode) ? state.mode : 'aurora';
     const room = node('section', 'lifx-room');
     content.append(room);
@@ -69,6 +78,21 @@ window.AfterglowLifxRoom = (() => {
       viewSizeOutput.textContent = viewSize.value + ' px';
     });
     viewSize.addEventListener('change', () => { state.viewHeight = Number(viewSize.value); save(); });
+    const floorZoom = node('input');
+    floorZoom.type = 'range';
+    floorZoom.min = '50';
+    floorZoom.max = '200';
+    floorZoom.step = '5';
+    floorZoom.value = String(clamp(state.floorZoom ?? 100, 50, 200));
+    floorZoom.setAttribute('aria-label', 'Floor plan zoom');
+    const floorZoomLabel = node('label', 'lifx-room-slider');
+    const floorZoomOutput = node('output', '', floorZoom.value + '%');
+    floorZoomLabel.append(node('span', '', 'Floor plan zoom'), floorZoom, floorZoomOutput);
+    floorZoom.addEventListener('input', () => {
+      floorZoomOutput.textContent = floorZoom.value + '%';
+      paint();
+    });
+    floorZoom.addEventListener('change', () => { state.floorZoom = Number(floorZoom.value); save(); });
     canvas.setAttribute('aria-label', 'Room model. Drag or use arrow keys to rotate.');
     const plan = node('select');
     plan.setAttribute('aria-label', 'Room floor plan');
@@ -88,14 +112,43 @@ window.AfterglowLifxRoom = (() => {
     const bar = node('div', 'lifx-room-toolbar');
     const mode = node('select');
     mode.setAttribute('aria-label', 'Room effect');
-    for (const [value, title] of Object.entries(modes)) {
-      const option = node('option', '', title);
-      option.value = value;
-      mode.append(option);
+    for (const [label, values] of [
+      ['Screen and audio', ['screen', 'concert', 'audio']],
+      ['Effects', ['spotlight', 'ripple', 'pulse', 'chase', 'comet', 'cascade']],
+      ['Themes', ['aurora', 'dusk', 'embers', 'ocean', 'ultraviolet']],
+    ]) {
+      const group = node('optgroup');
+      group.label = label;
+      for (const value of values) {
+        const option = node('option', '', modes[value]);
+        option.value = value;
+        group.append(option);
+      }
+      mode.append(group);
     }
     mode.value = state.mode;
     const display = node('select', 'lifx-room-display');
     display.setAttribute('aria-label', 'Screen sync display');
+    const captureMethod = node('select');
+    captureMethod.setAttribute('aria-label', 'Screen capture method');
+    for (const [value, label] of [['frame', 'Capture method: frame-driven stream (experimental)'],
+      ['stream', 'Capture method: continuous stream (30 fps target)'], ['thumbnail', 'Capture method: snapshots']]) {
+      const option = node('option', '', label);
+      option.value = value;
+      captureMethod.append(option);
+    }
+    captureMethod.value = ['stream', 'thumbnail'].includes(state.captureMethod) ? state.captureMethod : 'frame';
+    captureMethod.addEventListener('change', () => { state.captureMethod = captureMethod.value; save(); });
+    const concertStyle = node('select');
+    concertStyle.setAttribute('aria-label', 'Concert style');
+    for (const [value, label] of [['auto', 'Concert style: Auto'], ['smooth', 'Concert style: Smooth'], ['energetic', 'Concert style: Energetic']]) {
+      const option = node('option', '', label);
+      option.value = value;
+      concertStyle.append(option);
+    }
+    concertStyle.value = ['smooth', 'energetic'].includes(state.concertStyle) ? state.concertStyle : 'auto';
+    concertStyle.addEventListener('change', () => { state.concertStyle = concertStyle.value; save(); });
+    const sampleSwatches = new Map();
     const audio = node('input');
     audio.type = 'file';
     audio.accept = 'audio/*';
@@ -155,24 +208,54 @@ window.AfterglowLifxRoom = (() => {
     const startBtn = action('Start effect', () => void start());
     const stopBtn = action('Stop', () => void stop());
     const discoverBtn = action('Find lights', () => void discover(true));
-    const monsterHelp = node('p', 'widget-caption', 'Monster Neon control uses Monster Smart Desktop with Razer Chroma enabled. Sign in to Monster Smart Desktop and keep it and Razer Synapse running while the effect is active.');
-    const resetView = action('Reset view', () => { rotation = Math.PI * .18; tilt = .72; paint(); });
+    const resetView = action('Reset view', () => {
+      rotation = Math.PI * .18;
+      tilt = .72;
+      floorZoom.value = '100';
+      floorZoomOutput.textContent = '100%';
+      state.floorZoom = 100;
+      save();
+      paint();
+    });
     const mapTools = node('div', 'lifx-room-toolbar');
-    mapTools.append(node('span', 'widget-caption', 'Front of room ↔ display'), resetView);
+    const mapView = node('div', 'lifx-room-map-view');
+    const expandedView = node('dialog', 'lifx-room-expanded');
+    expandedView.setAttribute('aria-label', 'Expanded Room Studio floor plan');
+    const expandedHeader = node('header', 'lifx-room-toolbar');
+    const expandedBody = node('div', 'lifx-room-expanded-body');
+    const expandedControls = node('div', 'lifx-room-expanded-controls');
+    const closeView = action('Close expanded view', () => expandedView.close());
+    expandedHeader.append(node('strong', '', 'Room floor plan'), closeView);
+    expandedView.append(expandedHeader, expandedBody);
+    const expandView = action('Expand room view', () => {
+      expandedBody.append(mapView, expandedControls);
+      expandedControls.append(points, axes);
+      expandedView.showModal();
+      closeView.focus();
+    });
+    expandView.classList.add('lifx-room-expand-trigger');
+    expandedView.addEventListener('close', () => {
+      expandedView.before(mapView);
+      bar.before(points, axes);
+      expandView.focus({ preventScroll: true });
+    });
+    mapTools.append(node('span', 'widget-caption', 'Front of room ↔ display'), resetView, expandView);
+    viewSizeLabel.classList.add('lifx-room-inline-size');
+    mapView.append(plan, canvas, mapTools, floorZoomLabel, viewSizeLabel);
     const dimensionEditor = node('details', 'lifx-room-dimensions');
     dimensionEditor.append(node('summary', '', 'Room dimensions'));
     const dimensionForm = node('div', 'lifx-room-dimension-grid');
     for (const [axis, title] of [['x', 'Width'], ['y', 'Depth'], ['z', 'Height']]) {
-      const label = node('label', '', title + ' (m)');
+      const label = node('label', '', title + ' (ft)');
       const input = node('input');
       input.type = 'number';
-      input.min = '.1';
-      input.max = '100';
-      input.step = '.1';
-      input.value = dimensions[axis];
+      input.min = (.1 / METERS_PER_FOOT).toFixed(2);
+      input.max = (100 / METERS_PER_FOOT).toFixed(2);
+      input.step = 'any';
+      input.value = (dimensions[axis] / METERS_PER_FOOT).toFixed(2);
       input.addEventListener('change', () => {
-        dimensions[axis] = clamp(Number(input.value) || dimensions[axis], .1, 100);
-        input.value = dimensions[axis];
+        if (Number.isFinite(input.valueAsNumber)) dimensions[axis] = clamp(input.valueAsNumber * METERS_PER_FOOT, .1, 100);
+        input.value = (dimensions[axis] / METERS_PER_FOOT).toFixed(2);
         save();
         renderAxes();
         paint();
@@ -181,8 +264,32 @@ window.AfterglowLifxRoom = (() => {
       dimensionForm.append(label);
     }
     dimensionEditor.append(dimensionForm);
+    const tvEditor = node('div', 'lifx-room-dimension-grid');
+    const tvHeightLabel = node('label', '', 'TV lower edge above floor (ft)');
+    const tvHeight = node('input');
+    tvHeight.type = 'number';
+    tvHeight.min = '0';
+    tvHeight.max = '10';
+    tvHeight.step = 'any';
+    tvHeight.value = (tv.bottomInches / 12).toFixed(2);
+    tvHeight.addEventListener('change', () => {
+      if (Number.isFinite(tvHeight.valueAsNumber)) tv.bottomInches = clamp(tvHeight.valueAsNumber, 0, 10) * 12;
+      tvHeight.value = (tv.bottomInches / 12).toFixed(2);
+      save();
+      paint();
+    });
+    tvHeightLabel.append(tvHeight);
+    tvEditor.append(node('span', 'widget-caption', `${TV_DIAGONAL_INCHES}-inch TV`), tvHeightLabel);
     bar.append(mode, tempo, startBtn, stopBtn);
-    room.append(status, plan, canvas, mapTools, viewSizeLabel, dimensionEditor, discoverBtn, monsterHelp, points, axes, bar, display, audio, intensityLabel, minimumLabel);
+    room.append(status, mapView, expandedView, dimensionEditor, discoverBtn, points, axes, bar, display, captureMethod, concertStyle, tvEditor, audio, intensityLabel, minimumLabel);
+
+    function displayPlacement() {
+      const bottom = tv.bottomInches * .0254 / dimensions.z;
+      const diagonalMeters = TV_DIAGONAL_INCHES * .0254;
+      const screenHeight = diagonalMeters * 9 / Math.hypot(16, 9) / dimensions.z;
+      const halfWidth = diagonalMeters * 8 / Math.hypot(16, 9) / dimensions.x;
+      return { left: .5 - halfWidth, right: .5 + halfWidth, bottom, top: bottom + screenHeight };
+    }
 
     function line(ctx, a, b) {
       ctx.beginPath();
@@ -209,17 +316,28 @@ window.AfterglowLifxRoom = (() => {
       ctx.clearRect(0, 0, w, h);
       const styles = getComputedStyle(canvas);
       const accent = styles.getPropertyValue('--accent').trim() || '#80fdf5';
-      const max = Math.max(dimensions.x, dimensions.y, dimensions.z);
-      const zoom = Math.min(w * .64, h * .61) / max;
-      function p(x, y, z) {
+      const isApartment = plan.value === 'apartment';
+      const { left, right, bottom, top } = displayPlacement();
+      function project(x, y, z) {
         const dx = (x - .5) * dimensions.x;
         const dy = (y - .5) * dimensions.y;
         const dz = (z - .5) * dimensions.z;
         const horizontal = dx * Math.cos(rotation) - dy * Math.sin(rotation);
         const depth = dx * Math.sin(rotation) + dy * Math.cos(rotation);
-        return [w / 2 + horizontal * zoom, h / 2 + (depth * Math.sin(tilt) - dz * Math.cos(tilt)) * zoom];
+        return [horizontal, depth * Math.sin(tilt) - dz * Math.cos(tilt)];
       }
-      if (plan.value === 'apartment') {
+      const bounds = livingRoomOutline.flatMap(([x, y]) => [project(x, y, 0), project(x, y, 1)]);
+      bounds.push(project(left, 0, bottom), project(right, 0, top));
+      if (isApartment) bounds.push(...apartmentOutline.map(([x, y]) => project(...apartmentToLivingRoom(x, y), 0)));
+      const px = bounds.map(([x]) => x), py = bounds.map(([, y]) => y);
+      const minX = Math.min(...px), maxX = Math.max(...px), minY = Math.min(...py), maxY = Math.max(...py);
+      const zoom = Math.min(w * .88 / (maxX - minX), h * .84 / (maxY - minY)) * Number(floorZoom.value) / 100;
+      function p(x, y, z) {
+        const [u, v] = project(x, y, z);
+        return [w / 2 + (u - (minX + maxX) / 2) * zoom, h / 2 + (v - (minY + maxY) / 2) * zoom];
+      }
+      const apartmentPoint = (x, y, z) => p(...apartmentToLivingRoom(x, y), z);
+      if (isApartment) {
         const polygon = (coords) => {
           ctx.beginPath();
           coords.forEach(([x,y], index) => {
@@ -229,34 +347,49 @@ window.AfterglowLifxRoom = (() => {
           ctx.closePath();
         };
         ctx.fillStyle = '#162433';
-        polygon(apartmentOutline.map(([x,y]) => p(x,y,0)));
+        polygon(apartmentOutline.map(([x,y]) => apartmentPoint(x,y,0)));
         ctx.fill();
         for (const [label,x1,y1,x2,y2,color] of apartmentRooms) {
           ctx.globalAlpha = .36;
           ctx.fillStyle = color;
-          polygon([[x1,y1],[x2,y1],[x2,y2],[x1,y2]].map(([x,y]) => p(x,y,0)));
+          polygon([[x1,y1],[x2,y1],[x2,y2],[x1,y2]].map(([x,y]) => apartmentPoint(x,y,0)));
           ctx.fill();
           ctx.globalAlpha = .92;
           ctx.fillStyle = '#e0e8f3';
           ctx.textAlign = 'center';
           ctx.font = '9px system-ui';
-          const [x,y] = p((x1+x2)/2,(y1+y2)/2,0);
-          ctx.fillText(label,x,y,Math.max(20,zoom*dimensions.x*(x2-x1)*.9));
+          const [x,y] = apartmentPoint((x1+x2)/2,(y1+y2)/2,0);
+          ctx.fillText(label,x,y,Math.max(20, zoom * dimensions.x * (y2 - y1) / Math.abs(livingRoomBounds.right - livingRoomBounds.left) * .9));
         }
         ctx.textAlign = 'start';
         const walls = apartmentOutline.map(([x,y], index) => [x,y,...apartmentOutline[(index+1)%apartmentOutline.length]]);
         for (const [x1,y1,x2,y2] of [...walls,...apartmentWalls]) {
-          const low = p(x1,y1,0), high = p(x1,y1,.10);
-          const end = p(x2,y2,0), top = p(x2,y2,.10);
-          polygon([low,end,top,high]);
+          const low = apartmentPoint(x1,y1,0), high = apartmentPoint(x1,y1,.10);
+          const end = apartmentPoint(x2,y2,0), wallTop = apartmentPoint(x2,y2,.10);
+          polygon([low,end,wallTop,high]);
           ctx.globalAlpha = .32;
           ctx.fillStyle = accent;
           ctx.fill();
           ctx.globalAlpha = .82;
           ctx.strokeStyle = accent;
           ctx.lineWidth = 1;
-          line(ctx,high,top);
+          line(ctx,high,wallTop);
         }
+        ctx.globalAlpha = .76;
+        ctx.fillStyle = '#507793';
+        ctx.strokeStyle = accent;
+        polygon(livingRoomOutline.map(([x, y]) => p(x, y, 0)));
+        ctx.fill();
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#e0e8f3';
+        ctx.textAlign = 'center';
+        ctx.font = '11px system-ui';
+        const [labelX, labelY] = p(.5, .5, 0);
+        ctx.fillText('Living room', labelX, labelY);
+        ctx.font = '9px system-ui';
+        ctx.fillText(`${(dimensions.x / METERS_PER_FOOT).toFixed(1)} × ${(dimensions.y / METERS_PER_FOOT).toFixed(1)} ft`, labelX, labelY + 12);
+        ctx.textAlign = 'start';
       } else {
         ctx.strokeStyle = accent;
         ctx.globalAlpha = .23;
@@ -266,10 +399,9 @@ window.AfterglowLifxRoom = (() => {
           line(ctx, p(n, 0, 0), p(n, 1, 0));
           line(ctx, p(0, n, 0), p(1, n, 0));
         }
-        const corners = [[0,0], [1,0], [1,1], [0,1]];
         ctx.globalAlpha = .62;
-        for (const [i, [x,y]] of corners.entries()) {
-          const [nextX, nextY] = corners[(i + 1) % corners.length];
+        for (const [i, [x,y]] of livingRoomOutline.entries()) {
+          const [nextX, nextY] = livingRoomOutline[(i + 1) % livingRoomOutline.length];
           line(ctx, p(x,y,0), p(x,y,1));
           line(ctx, p(x,y,1), p(nextX,nextY,1));
         }
@@ -277,7 +409,12 @@ window.AfterglowLifxRoom = (() => {
       ctx.globalAlpha = 1;
       ctx.strokeStyle = '#f95bb3';
       ctx.lineWidth = 2;
-      line(ctx, p(.2,0,.27), p(.8,0,.27));
+      line(ctx, p(left,0,bottom), p(right,0,bottom));
+      ctx.globalAlpha = .5;
+      line(ctx, p(left,0,bottom), p(left,0,top));
+      line(ctx, p(left,0,top), p(right,0,top));
+      line(ctx, p(right,0,top), p(right,0,bottom));
+      ctx.globalAlpha = 1;
       const position = ([id, place]) => ({ id, place, bulb: id === MONSTER_ID ? { label: 'Monster Neon' } : bulbs.find((bulb) => bulb.id === id), pixel: p(place.x, place.y, place.z) });
       for (const { id, place, bulb, pixel: [x,y] } of Object.entries(fixtures).map(position).sort((a,b) => a.pixel[1] - b.pixel[1])) {
         const color = id === MONSTER_ID ? '#ff63d8' : bulb ? `hsl(${bulb.hue || 0} ${bulb.saturation || 0}% ${bulb.power ? 66 : 42}%)` : accent;
@@ -359,24 +496,63 @@ window.AfterglowLifxRoom = (() => {
         field.max = '100';
         field.value = String(place[axis] * 100);
         field.disabled = running;
-        const meter = node('output', '', (place[axis] * dimensions[axis]).toFixed(2) + ' m');
+        const distance = () => (place[axis] * dimensions[axis] / METERS_PER_FOOT).toFixed(2) + ' ft';
+        const measure = node('output', '', distance());
         field.addEventListener('input', () => {
           place[axis] = Number(field.value) / 100;
-          meter.textContent = (place[axis] * dimensions[axis]).toFixed(2) + ' m';
+          measure.textContent = distance();
           paint();
         });
         field.addEventListener('change', save);
-        label.append(node('span', '', title), field, meter);
+        label.append(node('span', '', title), field, measure);
+        axes.append(label);
+      }
+      if (mode.value !== 'screen' || selected === MONSTER_ID) return;
+      const manual = Number.isFinite(place.screenX) && Number.isFinite(place.screenY);
+      const picker = node('label');
+      const override = node('input');
+      override.type = 'checkbox';
+      override.checked = manual;
+      override.disabled = running || working;
+      picker.append(override, document.createTextNode(' Set this light’s screen position manually'));
+      axes.append(picker);
+      override.addEventListener('change', () => {
+        if (override.checked) {
+          const { left, right, bottom, top } = displayPlacement();
+          place.screenX = clamp((place.x - left) / (right - left), 0, 1);
+          place.screenY = clamp((top - place.z) / (top - bottom), 0, 1);
+        } else {
+          delete place.screenX;
+          delete place.screenY;
+        }
+        save();
+        renderAxes();
+      });
+      if (!manual) return;
+      for (const [key, title] of [['screenX', 'From screen left'], ['screenY', 'From screen top']]) {
+        const label = node('label', 'lifx-room-slider');
+        const slider = node('input');
+        slider.type = 'range';
+        slider.min = 0;
+        slider.max = 100;
+        slider.value = Math.round(place[key] * 100);
+        slider.disabled = running || working;
+        const value = node('output', '', `${slider.value}%`);
+        slider.addEventListener('input', () => { value.textContent = `${slider.value}%`; });
+        slider.addEventListener('change', () => { place[key] = Number(slider.value) / 100; save(); });
+        label.append(node('span', '', title), slider, value);
         axes.append(label);
       }
     }
 
     function renderFixtures() {
       points.replaceChildren();
+      sampleSwatches.clear();
       const known = new Map(bulbs.map(({id,label}) => [id,label]));
       for (const [id, place] of Object.entries(fixtures)) {
         const row = node('div', 'lifx-room-fixture');
-        const choose = action(known.get(id) || place.label || 'Offline light', () => {
+        const label = id === MONSTER_ID ? 'Monster Neon (control disabled)' : known.get(id) || place.label || 'Offline light';
+        const choose = action(label, () => {
           selected = id; renderFixtures(); renderAxes(); paint();
         });
         choose.setAttribute('aria-pressed', String(selected === id));
@@ -386,7 +562,11 @@ window.AfterglowLifxRoom = (() => {
           save(); renderFixtures(); renderAxes(); paint();
         });
         remove.disabled = running;
-        row.append(choose, remove);
+        const swatch = node('span', 'lifx-room-sample');
+        swatch.hidden = true;
+        swatch.title = 'Color sampled from the screen';
+        sampleSwatches.set(id, swatch);
+        row.append(choose, swatch, remove);
         points.append(row);
       }
       for (const bulb of bulbs.filter(({id}) => !Object.hasOwn(fixtures, id))) {
@@ -397,15 +577,6 @@ window.AfterglowLifxRoom = (() => {
         });
         add.disabled = running || Object.keys(fixtures).length >= 16;
         points.append(add);
-      }
-      if (!Object.hasOwn(fixtures, MONSTER_ID)) {
-        const addMonster = action('Place Monster Neon · hallway', () => {
-          fixtures[MONSTER_ID] = { label: 'Monster Neon · hallway', x: .57, y: .58, z: .68, length: 3.66 };
-          selected = MONSTER_ID;
-          save(); renderFixtures(); renderAxes(); paint();
-        });
-        addMonster.disabled = running || Object.keys(fixtures).length >= 16;
-        points.append(addMonster);
       }
       updateControls();
     }
@@ -475,6 +646,9 @@ window.AfterglowLifxRoom = (() => {
         const placed = Object.entries(fixtures).map(([id, place]) => ({ id, ...place }));
         await api.startLifxRoom({
           roomId: widget.id, mode: mode.value, displayId: display.value, fixtures: placed,
+          screenPlacement: displayPlacement(),
+          captureMethod: captureMethod.value,
+          concertStyle: concertStyle.value,
           strength: Number(intensity.value) / 100, minimum: Number(minimum.value), tempo: Number(tempo.value),
         });
         if (!room.isConnected) {
@@ -508,13 +682,19 @@ window.AfterglowLifxRoom = (() => {
     }
 
     function updateControls() {
-      display.hidden = mode.value !== 'screen';
+      display.hidden = !['screen', 'concert'].includes(mode.value);
+      captureMethod.hidden = display.hidden;
+      captureMethod.disabled = running || working;
+      concertStyle.hidden = mode.value !== 'concert';
+      concertStyle.disabled = running || working;
+      tvEditor.hidden = mode.value !== 'screen';
+      for (const input of tvEditor.querySelectorAll('input')) input.disabled = running || working;
       audio.hidden = mode.value !== 'audio';
       tempo.hidden = ['audio', 'screen'].includes(mode.value);
       mode.disabled = running || working;
       display.disabled = audio.disabled = intensity.disabled = minimum.disabled = tempo.disabled = running || working;
-      startBtn.disabled = working || running || !api?.startLifxRoom || !Object.keys(fixtures).length ||
-        (mode.value === 'screen' && !display.value) || (mode.value === 'audio' && !audioFile);
+      startBtn.disabled = working || running || !api?.startLifxRoom || !Object.keys(fixtures).some((id) => id !== MONSTER_ID) ||
+        (!display.hidden && !display.value) || (mode.value === 'audio' && !audioFile);
       stopBtn.disabled = working || !running;
     }
 
@@ -526,32 +706,60 @@ window.AfterglowLifxRoom = (() => {
         window.removeEventListener('pointerup', release);
         window.removeEventListener('pointercancel', release);
         window.removeEventListener('blur', release);
-        if (running && mode.value !== 'screen') void stop();
+        if (running && !['screen', 'concert'].includes(mode.value)) void stop();
         return;
       }
-      if (!api?.getLifxRoomStatus || working || polling) return;
+      if (!api?.getLifxRoomStatus || working || polling || isCanvasInteracting()) return;
       polling = true;
       try {
         const result = await api.getLifxRoomStatus();
+        if (working || isCanvasInteracting()) return;
         const wasRunning = running;
         running = result.roomId === widget.id;
+        if (wasRunning !== running) { renderFixtures(); renderAxes(); }
+        for (const [id, swatch] of sampleSwatches) {
+          const sample = running ? result.samples?.[id] : undefined;
+          swatch.hidden = !sample;
+          if (sample) {
+            const value = sample.brightness / 100;
+            const lightness = value * (1 - sample.saturation / 200);
+            const saturation = lightness > 0 && lightness < 1 ? (value - lightness) / Math.min(lightness, 1 - lightness) : 0;
+            const color = `hsl(${sample.hue} ${saturation * 100}% ${lightness * 100}%)`;
+            if (swatch.dataset.color !== color) {
+              swatch.dataset.color = color;
+              swatch.style.backgroundColor = color;
+            }
+          }
+        }
         if (running) {
-          status.textContent = result.error || `${modes[result.mode]} active · ${result.updating} powered-on light(s).`;
-          const current = await api.fetchWidget('lifx').catch(() => null);
-          if (current?.lights) {
-            bulbs = current.lights;
-            paint();
+          const timing = Number.isFinite(result.frameIntervalMs) ? result.captureMode === 'stream'
+            ? ` · ${result.frameIntervalMs} ms between samples (${result.captureProducer === 'frame' ? 'frame-driven' : 'stream polling'})`
+            : ` · ${result.frameIntervalMs} ms between frames, ${result.captureMs} ms capture (${result.captureMode === 'fallback' ? 'snapshot fallback' : 'snapshots'})` : '';
+          const outputTiming = Number.isFinite(result.bulbIntervalMs) ? ` · ${result.bulbIntervalMs} ms between changed bulb colors` : '';
+          const message = result.error || `${modes[result.mode]} active · ${result.updating} powered-on light(s)${timing}${outputTiming}.`;
+          if (status.textContent !== message) status.textContent = message;
+          if (!document.hidden && canvas.getClientRects().length) {
+            const current = await api.fetchWidget('lifx').catch(() => null);
+            if (current?.lights && !working && !isCanvasInteracting()) {
+              const changed = current.lights.some((light) => {
+                if (!Object.hasOwn(fixtures, light.id)) return false;
+                const previous = bulbs.find(({ id }) => id === light.id);
+                return !previous || previous.power !== light.power || previous.hue !== light.hue ||
+                  previous.saturation !== light.saturation || previous.label !== light.label;
+              }) || bulbs.some(({ id }) => Object.hasOwn(fixtures, id) && !current.lights.some((light) => light.id === id));
+              bulbs = current.lights;
+              if (changed) paint();
+            }
           }
         } else if (wasRunning) {
           await closeAudio();
           status.textContent = result.error || 'Effect stopped.';
         }
-        if (wasRunning !== running) { renderFixtures(); renderAxes(); }
       } catch (reason) { status.textContent = error(reason); }
       finally { polling = false; }
     }
 
-    mode.addEventListener('change', () => { state.mode = mode.value; save(); updateControls(); });
+    mode.addEventListener('change', () => { state.mode = mode.value; save(); updateControls(); renderAxes(); });
     display.addEventListener('change', () => { state.displayId = display.value; save(); updateControls(); });
     audio.addEventListener('change', () => { audioFile = audio.files[0]; updateControls(); });
     if (api?.getLifxRoomDisplays) {

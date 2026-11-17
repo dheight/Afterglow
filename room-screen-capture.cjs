@@ -1,0 +1,93 @@
+'use strict'
+
+const { join } = require('node:path')
+
+const WIDTH = 96
+const HEIGHT = 54
+const FRAME_BYTES = WIDTH * HEIGHT * 4
+const FRAME_CHANNEL = 'room-screen:frame'
+const STARTUP_TIMEOUT_MS = 5000
+const MAX_FRAME_AGE_MS = 750
+
+function createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain, now = Date.now }) {
+  let active
+  let frameListener
+
+  function stop() {
+    const capture = active
+    active = undefined
+    if (!capture?.window) return
+    const { window, session } = capture
+    ipcMain.removeHandler(FRAME_CHANNEL)
+    session.setDisplayMediaRequestHandler(null)
+    if (!window.isDestroyed()) window.destroy()
+  }
+
+  function fail(capture) {
+    if (active !== capture) return
+    stop()
+    active = { displayId: capture.displayId, method: capture.method, failed: true }
+  }
+
+  function start(displayId, method) {
+    const capture = { displayId, method, started: now() }
+    active = capture
+    try {
+      const window = new BrowserWindow({ show: false, skipTaskbar: true, width: 160, height: 100,
+        webPreferences: { partition: 'afterglow-room-screen', preload: join(__dirname, 'room-screen-preload.cjs'),
+          sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
+      const { webContents: contents } = window
+      const { session } = contents
+      const receiveFrame = (event, bitmap, producer) => {
+        if (active !== capture || event.sender !== contents || event.senderFrame !== contents.mainFrame ||
+            !(bitmap instanceof Uint8Array) || bitmap.byteLength !== FRAME_BYTES) return
+        capture.latest = { width: WIDTH, height: HEIGHT, bitmap, capturedAt: now(), producer: producer === 'frame' ? 'frame' : 'polling' }
+        capture.lastFrameAt = capture.latest.capturedAt
+        frameListener?.(displayId)
+      }
+      Object.assign(capture, { window, session })
+      ipcMain.handle(FRAME_CHANNEL, receiveFrame)
+      session.setDisplayMediaRequestHandler((request, callback) => {
+        if (active !== capture || request.frame !== contents.mainFrame || !request.videoRequested || request.audioRequested) {
+          callback(null)
+          return
+        }
+        desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).then((sources) => {
+          const source = active === capture && sources.find((entry) => entry.display_id === displayId)
+          callback(source ? { video: source } : null)
+        }, () => callback(null))
+      })
+      contents.on('will-navigate', (event) => event.preventDefault())
+      contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      contents.once('render-process-gone', () => fail(capture))
+      window.once('closed', () => fail(capture))
+      window.loadFile(join(__dirname, 'room-screen.html'))
+        .then(() => active === capture && contents.executeJavaScript(
+          method === 'frame' ? 'startRoomScreenCapture(true)' : 'startRoomScreenCapture(false)', true))
+        .catch(() => fail(capture))
+    } catch {
+      fail(capture)
+    }
+  }
+
+  // undefined means the stream has no new frame. Null requests the thumbnail fallback.
+  function takeFrame(displayId, method = 'stream') {
+    if (active?.displayId !== displayId || active.method !== method) {
+      stop()
+      start(displayId, method)
+    }
+    if (active.failed) return null
+    const lastFrame = active.lastFrameAt
+    if (lastFrame === undefined ? now() - active.started > STARTUP_TIMEOUT_MS : now() - lastFrame > MAX_FRAME_AGE_MS) {
+      fail(active)
+      return null
+    }
+    const frame = active.latest
+    active.latest = undefined
+    return frame
+  }
+
+  return { takeFrame, stop, setFrameListener: (listener) => { frameListener = listener } }
+}
+
+module.exports = { createRoomScreenCapture }
