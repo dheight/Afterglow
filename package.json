@@ -7,7 +7,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check calendar.cjs && node --check gpu-telemetry.cjs && node --check local-services.cjs && node --check home-assistant.cjs && node --check local-widgets.js && node --check effects.js && node --check renderer.js && node --check public-widgets.js && node --check lifx.cjs && node --check network-neighbors.cjs && node --check public-widget-data.cjs && node --check lan-controls.cjs"
+    "check": "node --check main.cjs && node --check preload.cjs && node --check calendar.cjs && node --check gpu-telemetry.cjs && node --check local-services.cjs && node --check home-assistant.cjs && node --check local-widgets.js && node --check effects.js && node --check renderer.js && node --check public-widgets.js && node --check lifx.cjs && node --check room-sampling.js && node --check lifx-room.js && node --check lifx-room-engine.cjs && node --check network-neighbors.cjs && node --check public-widget-data.cjs && node --check lan-controls.cjs"
   },
   "devDependencies": {
     "electron": "45.3.2"

@@ -9,22 +9,8 @@ const { createInterface } = require('node:readline')
 const collect = String.raw`
 $ErrorActionPreference = 'Stop'
 $class = 'Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine'
-$adapterClass = 'Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory'
-$inventory = @()
-$nextInventory = [DateTime]::MinValue
 while ($true) {
   $engines = @{}
-  if ([DateTime]::UtcNow -ge $nextInventory) {
-    try {
-      $inventory = @(
-        foreach ($row in (Get-CimInstance -ClassName $adapterClass)) {
-          if ($row.Name -match '^(luid_0x[0-9a-f]+_0x[0-9a-f]+_phys_[0-9]+)$') { $Matches[1] }
-        }
-      )
-    } catch {}
-    $nextInventory = [DateTime]::UtcNow.AddSeconds(20)
-  }
-  foreach ($adapter in $inventory) { $engines[$adapter] = @{} }
   foreach ($row in (Get-CimInstance -ClassName $class)) {
     if ($row.Name -match '^pid_[0-9]+_(luid_0x[0-9a-f]+_0x[0-9a-f]+_phys_[0-9]+)_(eng_[0-9]+)_') {
       $adapter = $Matches[1]

@@ -1,12 +1,15 @@
 const { createFileBrowser } = require('./file-browser-data.cjs')
-const { fetchAirTraffic } = require('./air-traffic-data.cjs')
+const { createAirTraffic } = require('./air-traffic-data.cjs')
 const { fetchSpace } = require('./space-data.cjs')
 const { fetchMapFeed } = require('./map-feed-data.cjs')
-const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, safeStorage, screen, shell, Tray } = require('electron')
+const { createRedditPageLoader } = require('./reddit-page-loader.cjs')
+const { controlDesktopPlayback, musicBeeNowPlaying } = require('./desktop-playback.cjs')
+const { readVolumeMixer } = require('./volume-mixer.cjs')
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, safeStorage, screen, session, shell, Tray } = require('electron')
 const { createReadStream, readFileSync, renameSync, writeFileSync } = require('node:fs')
 const { open, stat } = require('node:fs/promises')
 const { basename, extname, join } = require('node:path')
-const { randomUUID } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { Readable } = require('node:stream')
 const { pathToFileURL } = require('node:url')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -18,6 +21,7 @@ const { createHomeAssistant } = require('./home-assistant.cjs')
 const { createLifx } = require('./lifx.cjs')
 const { createLifxRoomEngine } = require('./lifx-room-engine.cjs')
 const { createRoomScreenCapture } = require('./room-screen-capture.cjs')
+const { createRoomAudioCapture } = require('./room-audio-capture.cjs')
 const { createLanControls } = require('./lan-controls.cjs')
 const { readNeighbors } = require('./network-neighbors.cjs')
 const { createZwave } = require('./zwave.cjs')
@@ -46,14 +50,76 @@ const settingsFile = join(app.getPath('userData'), 'overlay-settings.json')
 let settings = { shortcut: DEFAULT_HOTKEY, media: {}, weather: {} }
 let activeHotkey
 let overlayWindow
+let redditPageLoader
+const pendingWidgetPopouts = new Map()
 let tray
 let pickingLanFile = false
 const apiCache = new Map()
 let previousCpu
 const gpuTelemetry = createGpuTelemetry()
 const lifx = createLifx()
-const screenCapture = createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain })
+function reportProcessFailure(type, details = {}) {
+  const event = { timestamp: new Date().toISOString(), type, reason: String(details.reason || 'unknown').slice(0, 120),
+    exitCode: Number.isFinite(details.exitCode) ? details.exitCode : null,
+    captureMode: details.captureMode }
+  console.error('Afterglow process failure', event)
+  try {
+    const path = join(app.getPath('userData'), 'capture-errors.json')
+    let previous = []
+    try { previous = JSON.parse(readFileSync(path, 'utf8')) } catch {}
+    writeFileSync(path, JSON.stringify([...(Array.isArray(previous) ? previous.slice(-49) : []), event]))
+  } catch {}
+}
+const screenCapture = createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain, reportFailure: reportProcessFailure })
 const lifxRoom = createLifxRoomEngine({ desktopCapturer, screenCapture, screen, lifx })
+let roomAudioError
+const roomAudioCapture = createRoomAudioCapture({ BrowserWindow, desktopCapturer, ipcMain,
+  pushBands: update => lifxRoom.pushAudio(update),
+  onEnded: (roomId, message) => {
+    if (lifxRoom.status().roomId !== roomId) return
+    roomAudioError = { roomId, message }
+    lifxRoom.stop(roomId)
+  } })
+let activeRoomFixtureIds = new Set()
+function roomLightingStatus() {
+  const status = lifxRoom.status()
+  if (!status.roomId) {
+    activeRoomFixtureIds.clear()
+    roomAudioCapture.stop()
+  }
+  return { ...status, fixtureIds: [...activeRoomFixtureIds], audioError: roomAudioError }
+}
+async function startRoomLighting(options) {
+  roomAudioCapture.stop()
+  roomAudioError = undefined
+  const status = lifxRoom.start(options)
+  activeRoomFixtureIds = new Set((options?.fixtures || []).map(({ id }) => id)
+    .filter((id) => typeof id === 'string' && /^[a-f0-9]{12}$/.test(id)))
+  if (['audio', 'visualizer'].includes(options?.mode)) {
+    try {
+      const started = await roomAudioCapture.start(options.roomId)
+      if (!started) return roomLightingStatus()
+    } catch (error) {
+      if (lifxRoom.status().roomId === options.roomId) lifxRoom.stop(options.roomId)
+      throw error
+    }
+  }
+  return roomLightingStatus()
+}
+function stopRoomLighting(roomId) {
+  const status = lifxRoom.stop(roomId)
+  if (!status.roomId) {
+    activeRoomFixtureIds.clear()
+    roomAudioCapture.stop()
+  }
+  return roomLightingStatus()
+}
+function previewLifxColor(update) {
+  if (roomLightingStatus().fixtureIds.includes(update?.id)) {
+    return { blocked: true, message: 'Room Studio is controlling this light. Stop its active effect to use the color wheel.' }
+  }
+  return lifx.previewColor(update)
+}
 const lanControls = createLanControls({
   fetch: (...args) => globalThis.fetch(...args),
   readConfig: () => settings.lanControls,
@@ -164,7 +230,21 @@ function setHotkey(input) {
   return { ok: true, shortcut: candidate }
 }
 
+function trayGuid() {
+  const identity = createHash('sha256').update(process.execPath + '\n' + app.getAppPath()).digest()
+  identity[6] = (identity[6] & 15) | 80
+  identity[8] = (identity[8] & 63) | 128
+  const hex = identity.subarray(0, 16).toString('hex')
+  return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' +
+    hex.slice(16, 20) + '-' + hex.slice(20)
+}
+
+function destroyTray() {
+  if (tray && !tray.isDestroyed()) tray.destroy()
+}
+
 function createTray() {
+  if (tray && !tray.isDestroyed()) return
   const size = 32
   const bitmap = Buffer.alloc(size * size * 4)
   for (let y = 4; y < 28; y++) {
@@ -174,13 +254,14 @@ function createTray() {
       if (outline || section) bitmap.set([235, 177, 111, 255], (y * size + x) * 4)
     }
   }
-  tray = new Tray(nativeImage.createFromBitmap(bitmap, { width: size, height: size }))
+  tray = new Tray(nativeImage.createFromBitmap(bitmap, { width: size, height: size }),
+    process.platform === 'win32' ? trayGuid() : undefined)
   tray.setToolTip(APP_NAME + ' ' + require('./package.json').version)
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show overlay', click: showOverlay },
     { label: 'Hide overlay', click: () => overlayWindow?.hide() },
     { type: 'separator' },
-    { label: 'Stop room lighting effects', click: () => lifxRoom.stop() },
+    { label: 'Stop room lighting effects', click: () => stopRoomLighting() },
     { label: 'Quit ' + APP_NAME, click: () => app.quit() },
   ]))
   tray.on('click', toggleOverlay)
@@ -213,13 +294,35 @@ function createWindow() {
     },
   })
   overlayWindow.setAlwaysOnTop(true, 'screen-saver')
+  overlayWindow.on('show', () => overlayWindow.webContents.send?.('overlay:visibility', true))
+  overlayWindow.on('hide', () => overlayWindow.webContents.send?.('overlay:visibility', false))
   overlayWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   overlayWindow.webContents.session.setPermissionCheckHandler(() => false)
-  overlayWindow.webContents.on('render-process-gone', () => lifxRoom.stop())
-  overlayWindow.webContents.on('destroyed', () => lifxRoom.stop())
+  overlayWindow.webContents.on('render-process-gone', (_event, details) => {
+    reportProcessFailure('overlay-renderer', details)
+    stopRoomLighting()
+  })
+  overlayWindow.webContents.on('destroyed', () => stopRoomLighting())
   overlayWindow.webContents.on('will-navigate', (event) => event.preventDefault())
   overlayWindow.webContents.on('context-menu', (_event, details) => showContextMenu(details))
-  overlayWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  overlayWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    const options = pendingWidgetPopouts.get(frameName)
+    if (url !== 'about:blank' || !options) return { action: 'deny' }
+    pendingWidgetPopouts.delete(frameName)
+    return { action: 'allow', overrideBrowserWindowOptions: {
+      ...options, frame: true, transparent: false, skipTaskbar: false, alwaysOnTop: true,
+      minimizable: true, resizable: true, autoHideMenuBar: true,
+      minWidth: 112, minHeight: 72, backgroundColor: '#101521',
+    } }
+  })
+  overlayWindow.webContents.on('did-create-window', (window, { frameName }) => {
+    window.setAlwaysOnTop(true, 'screen-saver')
+    window.webContents.on('will-navigate', (event) => event.preventDefault())
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    const notifyVisibility = (visible) => overlayWindow.webContents.send?.('overlay:widget-popout-visibility', frameName, visible)
+    window.on('minimize', () => notifyVisibility(false))
+    window.on('restore', () => notifyVisibility(true))
+  })
   overlayWindow.once('ready-to-show', showOverlay)
   overlayWindow.loadFile(ENTRY_FILE).catch(console.error)
 }
@@ -383,7 +486,7 @@ async function jsonFetch(url, provider, options = {}) {
       credentials: 'omit',
       headers: { Accept: 'application/json', 'User-Agent': 'AfterglowOverlay/1.0', ...options.headers },
       redirect: 'error',
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 6500),
     })
     if (!response.ok) {
       if (response.body) await response.body.cancel().catch(() => {})
@@ -394,7 +497,7 @@ async function jsonFetch(url, provider, options = {}) {
   const retryable = (result) => !result || result.status === 408 || result.status >= 500
   const chromium = () => request((...args) => net.fetch(...args)).catch(() => null)
   let result = await chromium()
-  if (retryable(result) || (result?.status === 429 && !result.retryAfter)) {
+  if (options.retry !== false && (retryable(result) || (result?.status === 429 && !result.retryAfter))) {
     await delay(350)
     result = await chromium()
     if (!result && options.directFallback) result = await request(globalThis.fetch).catch(() => null)
@@ -424,16 +527,26 @@ function apiResult(key, duration, loader) {
 }
 
 const cryptoData = require('./crypto-widget-data.cjs').createCryptoData({ jsonFetch })
+const fetchAirTraffic = createAirTraffic({ jsonFetch, apiResult })
 
-function fetchWidget(type, args) {
-  if (type === 'airtraffic') return fetchAirTraffic(args, { jsonFetch, apiResult })
+async function fetchWidget(type, args) {
+  if (type === 'airtraffic') return fetchAirTraffic(args)
   if (type === 'spaceIss' || type === 'spaceLaunches' || type === 'spaceCatalog') return fetchSpace(type, args, { jsonFetch, apiResult })
-  if (type === 'rss' || type === 'weathermap') return fetchMapFeed(type, args, { fetch: (...params) => net.fetch(...params), jsonFetch, apiResult })
+  if (type === 'rss' || type === 'redditSlideshow' || type === 'weathermap') {
+    try {
+      return await fetchMapFeed(type, args, { fetch: (...params) => net.fetch(...params), jsonFetch, apiResult, redditPageLoader })
+    } catch (error) {
+      return { feedError: String(error?.message || 'Feed unavailable.') }
+    }
+  }
   if (type === 'cryptoMarkets') return cryptoData.markets()
   if (type === 'cryptoChart') return cryptoData.chart(args)
   if (type === 'homeassistant') return ha.lights()
   if (type === 'zwave') return zwave.load()
-  if (type === 'lifx') return lifx.lights({ refresh: args?.refresh === true })
+  if (type === 'lifx') {
+    const result = await lifx.lights({ refresh: args?.refresh === true })
+    return { ...result, roomFixtureIds: roomLightingStatus().fixtureIds }
+  }
   if (lanControls.has(type)) return lanControls.load(type)
   if (publicWidgetTypes.includes(type)) return fetchPublicWidget(type, args, { jsonFetch, apiResult })
   if (local.has(type)) return local.load(type)
@@ -535,21 +648,41 @@ function handle(channel, listener) {
   })
 }
 
+function prepareWidgetPopout({ title, width, height } = {}) {
+  if (typeof title !== 'string' || !Number.isFinite(width) || !Number.isFinite(height)) throw new Error('Invalid widget window.')
+  const name = 'afterglow-widget-' + randomUUID()
+  pendingWidgetPopouts.set(name, { title: title.slice(0, 100), width: Math.max(112, Math.round(width)),
+    height: Math.max(72, Math.round(height)) })
+  const expiry = setTimeout(() => pendingWidgetPopouts.delete(name), 5000)
+  expiry.unref?.()
+  return name
+}
+
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
+  app.on('child-process-gone', (_event, details) => {
+    if (details.type !== 'GPU') return
+    reportProcessFailure('gpu-process', details)
+    stopRoomLighting()
+    screenCapture.stop()
+  })
   app.on('second-instance', showOverlay)
   app.on('activate', showOverlay)
+  app.on('before-quit', destroyTray)
   app.on('will-quit', () => {
+    destroyTray()
     gpuTelemetry.stop()
-    lifxRoom.stop()
+    stopRoomLighting()
     globalShortcut.unregisterAll()
   })
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    redditPageLoader = createRedditPageLoader({ BrowserWindow, session: session.fromPartition('reddit-page') })
     loadSettings()
-    calendar.load()
+    await calendar.load()
     protocol.handle('overlay-media', serveMedia)
     createTray()
     handle('overlay:get-hotkey', () => activeHotkey || settings.shortcut)
+    handle('overlay:prepare-widget-popout', prepareWidgetPopout)
     handle('overlay:set-hotkey', setHotkey)
     handle('overlay:hide', () => overlayWindow.hide())
     handle('overlay:pointer-position', () => {
@@ -565,6 +698,9 @@ else {
     handle('overlay:pick-media', () => pickMedia())
     handle('overlay:pick-playback-media', () => pickMedia(true))
     handle('overlay:widget-data', fetchWidget)
+    handle('overlay:desktop-playback', controlDesktopPlayback)
+    handle('overlay:musicbee-now-playing', musicBeeNowPlaying)
+    handle('overlay:volume-mixer', readVolumeMixer)
     handle('overlay:files-choose', async () => {
       const result = await dialog.showOpenDialog(overlayWindow, {title:'Choose a folder to browse',properties:['openDirectory']})
       return result.canceled || !result.filePaths[0] ? null : fileBrowser.choose(result.filePaths[0])
@@ -575,7 +711,7 @@ else {
     handle('overlay:local-services-config', local.config)
     handle('overlay:local-services-set', local.setConfig)
     handle('overlay:local-services-open', async (id) => {
-      await shell.openExternal(local.webUrl(id))
+      await shell.openExternal(await local.webUrl(id))
       overlayWindow?.hide()
     })
     handle('overlay:local-services-lookup', local.lookup)
@@ -597,9 +733,11 @@ else {
     handle('overlay:ha-entity', (args) => ha.setEntity(args))
     handle('overlay:lifx-set', lifx.setLight)
     handle('overlay:lifx-room-displays', lifxRoom.displays)
-    handle('overlay:lifx-room-status', lifxRoom.status)
-    handle('overlay:lifx-room-start', lifxRoom.start)
-    handle('overlay:lifx-room-stop', (roomId) => typeof roomId === 'string' && roomId ? lifxRoom.stop(roomId) : lifxRoom.status())
+    handle('overlay:lifx-room-status', roomLightingStatus)
+    handle('overlay:lifx-room-start', startRoomLighting)
+    handle('overlay:lifx-room-sampling-area', lifxRoom.setSamplingArea)
+    handle('overlay:lifx-room-stop', (roomId) => typeof roomId === 'string' && roomId ? stopRoomLighting(roomId) : roomLightingStatus())
+    handle('overlay:lifx-preview-color', previewLifxColor)
     handle('overlay:lifx-room-audio', lifxRoom.pushAudio)
     handle('overlay:zwave-config', zwave.config)
     handle('overlay:zwave-config-set', zwave.setConfig)
@@ -620,6 +758,7 @@ else {
     createWindow()
   }).catch((error) => {
     console.error('Could not start ' + APP_NAME + ':', error)
-    app.exit(1)
+    destroyTray()
+    app.quit()
   })
 }

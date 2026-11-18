@@ -65,7 +65,7 @@ class FakeWindow extends EventEmitter {
     this.visible = false;
     this.webContents = Object.assign(new EventEmitter(), {
       session: { setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {} },
-      setWindowOpenHandler: () => {},
+      setWindowOpenHandler: (handler) => { this.windowOpenHandler = handler; },
     });
   }
 
@@ -84,7 +84,18 @@ class FakeWindow extends EventEmitter {
   }
 }
 
+const trays = [];
+let appPath = root;
 class FakeTray extends EventEmitter {
+  constructor(image, guid) {
+    super();
+    this.guid = guid;
+    this.destroyed = false;
+    this.destroyCalls = 0;
+    trays.push(this);
+  }
+  isDestroyed() { return this.destroyed; }
+  destroy() { this.destroyed = true; this.destroyCalls++; }
   setToolTip() {}
   setContextMenu() {}
 }
@@ -93,6 +104,7 @@ const electron = {
   app: Object.assign(new EventEmitter(), {
     commandLine: { appendSwitch: () => {} },
     getPath: () => settingsDir,
+    getAppPath: () => appPath,
     setName: () => {},
     setAppUserModelId: () => {},
     requestSingleInstanceLock: () => true,
@@ -101,7 +113,8 @@ const electron = {
     exit: status => { exit = status; },
   }),
   BrowserWindow: FakeWindow,
-  safeStorage: { isEncryptionAvailable: () => false },
+  session: { fromPartition: () => ({}) },
+  safeStorage: { isAsyncEncryptionAvailable: async () => false },
   net: { fetch: browserFetch },
   Tray: FakeTray,
   nativeImage: { createFromBitmap: () => ({}) },
@@ -131,14 +144,25 @@ const electron = {
 try {
   await writeFile(mediaPath, '0123456789');
   const source = await readFile(join(root, 'main.cjs'), 'utf8');
-  vm.runInNewContext(source, {
+  const context = vm.createContext({
     require: name => name === 'electron' ? electron : name === 'node:os' ? os : require(name),
     __dirname: root, process, console, Buffer, URL, URLSearchParams, AbortSignal, Response,
-    Date: FakeDate,
+    Date: FakeDate, setTimeout, clearTimeout,
     fetch: directFetch,
-  }, { filename: 'main.cjs' });
+  });
+  vm.runInContext(source, context, { filename: 'main.cjs' });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(exit, undefined);
+  assert.equal(trays.length, 1);
+  const firstGuid = vm.runInContext('trayGuid()', context);
+  assert.match(firstGuid, /^[a-f0-9]{8}-[a-f0-9]{4}-5[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  assert.equal(vm.runInContext('trayGuid()', context), firstGuid);
+  if (process.platform === 'win32') assert.equal(trays[0].guid, firstGuid);
+  appPath = join(root, 'other-source');
+  assert.notEqual(vm.runInContext('trayGuid()', context), firstGuid);
+  appPath = root;
+  vm.runInContext('createTray()', context);
+  assert.equal(trays.length, 1);
   assert.equal(window.visible, true);
   assert.equal(window.focused, true);
   assert.equal(window.options.transparent, true);
@@ -154,6 +178,26 @@ try {
   assert.equal(window.visible, true);
   const event = { sender: window.webContents, senderFrame: { url: pathToFileURL(window.file).href } };
   const invoke = (name, ...args) => channels.get('overlay:' + name)(event, ...args);
+  const windowName = invoke('prepare-widget-popout', { title: 'Notes', width: 360, height: 280 });
+  assert.equal(window.windowOpenHandler({ url: 'https://example.com', frameName: windowName }).action, 'deny');
+  const popout = window.windowOpenHandler({ url: 'about:blank', frameName: windowName });
+  assert.equal(popout.action, 'allow');
+  assert.equal(popout.overrideBrowserWindowOptions.alwaysOnTop, true);
+  assert.equal(popout.overrideBrowserWindowOptions.minimizable, true);
+  assert.equal(popout.overrideBrowserWindowOptions.title, 'Notes');
+  assert.equal(popout.overrideBrowserWindowOptions.minWidth, 112);
+  assert.equal(popout.overrideBrowserWindowOptions.minHeight, 72);
+  assert.equal('maxWidth' in popout.overrideBrowserWindowOptions, false);
+  assert.equal('maxHeight' in popout.overrideBrowserWindowOptions, false);
+  assert.equal(window.windowOpenHandler({ url: 'about:blank', frameName: windowName }).action, 'deny');
+  const tinyPopoutName = invoke('prepare-widget-popout', { title: 'Tiny', width: 50, height: 30 });
+  const tinyPopout = window.windowOpenHandler({ url: 'about:blank', frameName: tinyPopoutName });
+  assert.equal(tinyPopout.overrideBrowserWindowOptions.width, 112);
+  assert.equal(tinyPopout.overrideBrowserWindowOptions.height, 72);
+  const largePopoutName = invoke('prepare-widget-popout', { title: 'Large', width: 1800, height: 1200 });
+  const largePopout = window.windowOpenHandler({ url: 'about:blank', frameName: largePopoutName });
+  assert.equal(largePopout.overrideBrowserWindowOptions.width, 1800);
+  assert.equal(largePopout.overrideBrowserWindowOptions.height, 1200);
   assert.throws(() => channels.get('overlay:get-hotkey')({
     sender: window.webContents,
     senderFrame: { url: new URL('https://example.com').href },
@@ -204,7 +248,7 @@ try {
   assert.equal(unknown.status, 404);
   console.log('Selected video streamed over the scoped protocol with correct byte ranges.');
 
-  assert.throws(() => invoke('widget-data', 'weather', { latitude: 123, longitude: 0 }), /Invalid weather coordinates/);
+  await assert.rejects(invoke('widget-data', 'weather', { latitude: 123, longitude: 0 }), /Invalid weather coordinates/);
   const [first, second] = await Promise.all([
     invoke('widget-data', 'weather', { latitude: 45.84, longitude: -119.7 }),
     invoke('widget-data', 'weather', { latitude: 45.84, longitude: -119.7 }),
@@ -234,7 +278,7 @@ try {
   const weatherCache = JSON.parse(await readFile(join(settingsDir, 'overlay-settings.json'), 'utf8')).weather;
   assert.equal(weatherCache['45.84,-119.7'].data.current.temperature_2m, 75);
 
-  assert.throws(() => invoke('widget-data', 'steamNews', { appId: 'invalid' }), /valid Steam App ID/);
+  await assert.rejects(invoke('widget-data', 'steamNews', { appId: 'invalid' }), /valid Steam App ID/);
   const steam = await invoke('widget-data', 'steamNews', { appId: '440' });
   assert.equal(steam[0].title, 'QA Steam headline');
   assert.equal(steam[0].url, 'https://store.steampowered.com/news/');
@@ -247,6 +291,44 @@ try {
   await invoke('open-link', 'https://example.com/');
   assert.equal(openedStories.at(-1), 'https://example.com/');
   assert.equal(window.visible, false);
+  const previousRoomStatus = vm.runInContext('lifxRoom.status', context);
+  context.qaPreviousRoomStatus = previousRoomStatus;
+  vm.runInContext(`
+    activeRoomFixtureIds = new Set(['000000000001']);
+    lifxRoom.status = () => ({ roomId: 'qa-room', mode: 'breathe' });
+  `, context);
+  const roomStatus = await invoke('lifx-room-status');
+  assert.deepEqual(Array.from(roomStatus.fixtureIds), ['000000000001']);
+  const roomLock = await invoke('lifx-preview-color', { id: '000000000001', color: { hue: 210, saturation: 80 } });
+  assert.equal(roomLock.blocked, true);
+  assert.match(roomLock.message, /Room Studio is controlling this light/);
+  vm.runInContext('lifxRoom.status = qaPreviousRoomStatus; activeRoomFixtureIds.clear()', context);
+  await assert.rejects(invoke('lifx-preview-color', { id: 'bad', color: { hue: 210, saturation: 80 } }),
+    /Select a discovered LIFX light/);
+  console.log('LIFX preview IPC blocks Room-owned fixtures and rejects invalid device IDs.');
+  vm.runInContext(`
+    globalThis.qaGpuRoomStops = 0;
+    globalThis.qaGpuCaptureStops = 0;
+    lifxRoom.stop = () => qaGpuRoomStops++;
+    screenCapture.stop = () => qaGpuCaptureStops++;
+  `, context);
+  context.console = { ...console, error() {} };
+  electron.app.emit('child-process-gone', {}, { type: 'Utility', reason: 'clean-exit', exitCode: 0 });
+  assert.equal(vm.runInContext('qaGpuRoomStops + qaGpuCaptureStops', context), 0);
+  for (let index = 0; index < 51; index++) {
+    electron.app.emit('child-process-gone', {}, { type: 'GPU', reason: 'qa-gpu-' + index, exitCode: index });
+  }
+  assert.equal(vm.runInContext('qaGpuRoomStops', context), 51);
+  assert.equal(vm.runInContext('qaGpuCaptureStops', context), 51);
+  const captureFailures = JSON.parse(await readFile(join(settingsDir, 'capture-errors.json'), 'utf8'));
+  assert.equal(captureFailures.length, 50);
+  assert.equal(captureFailures[0].reason, 'qa-gpu-1');
+  assert.equal(captureFailures.at(-1).reason, 'qa-gpu-50');
+  assert.equal(captureFailures.at(-1).type, 'gpu-process');
+  electron.app.emit('before-quit');
+  assert.equal(trays[0].destroyCalls, 1);
+  electron.app.emit('will-quit');
+  assert.equal(trays[0].destroyCalls, 1);
   console.log('Main process checked Fahrenheit, cached weather, offline fallback, recovery, Steam news, and HTTPS links.');
 } finally {
   await rm(settingsDir, { recursive: true, force: true });

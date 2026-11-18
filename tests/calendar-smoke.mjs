@@ -14,10 +14,10 @@ const credentials = {
 const tokenEndpoint = 'https://oauth2.googleapis.com/token';
 const scope = 'https://www.googleapis.com/auth/calendar.events.readonly';
 const safeStorage = {
-  isEncryptionAvailable: () => true,
+  isAsyncEncryptionAvailable: async () => true,
   getSelectedStorageBackend: () => 'mock-secret-store',
-  encryptString: input => Buffer.from('mock-keychain:' + Buffer.from(input).toString('base64')),
-  decryptString: data => Buffer.from(data.toString().slice('mock-keychain:'.length), 'base64').toString(),
+  encryptStringAsync: async input => Buffer.from('mock-keychain:' + Buffer.from(input).toString('base64')),
+  decryptStringAsync: async data => Buffer.from(data.toString().slice('mock-keychain:'.length), 'base64').toString(),
 };
 let authUrl;
 const tokenRequests = [];
@@ -75,7 +75,7 @@ const options = { storagePath, safeStorage, fetch: fetchProvider, openBrowser };
 
 try {
   const calendar = calendarModule.createCalendar(options);
-  calendar.load();
+  await calendar.load();
   assert.deepEqual(calendar.status(), { connected: false, persistent: false });
   await assert.rejects(calendar.connect({ clientId: 'bad' }), /Google Desktop OAuth client ID/);
   assert.deepEqual(await calendar.connect(credentials), { connected: true, persistent: true });
@@ -93,7 +93,7 @@ try {
   assert.deepEqual(eventRequests, ['Bearer mock_access']);
 
   const restarted = calendarModule.createCalendar(options);
-  restarted.load();
+  await restarted.load();
   assert.deepEqual(restarted.status(), { connected: true, persistent: true });
   await restarted.events();
   assert.equal(tokenRequests.length, 2);
@@ -101,7 +101,7 @@ try {
 
   rejectGrant = true;
   const expired = calendarModule.createCalendar(options);
-  expired.load();
+  await expired.load();
   await assert.rejects(expired.events(), /access expired.*Reconnect/);
   assert.deepEqual(expired.status(), { connected: false, persistent: false });
   await assert.rejects(stat(storagePath), { code: 'ENOENT' });

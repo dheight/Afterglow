@@ -11,6 +11,7 @@ window.AfterglowAirTraffic = {
     let hits = [];
     let selected;
     let request = 0;
+    let retryAt = 0;
     let drag;
     const root = node('div', 'air-traffic');
     const toolbar = node('div','feed-toolbar');
@@ -125,6 +126,12 @@ window.AfterglowAirTraffic = {
         if (!api?.fetchWidget) throw new Error('Air Traffic requires the desktop app.');
         const result=await api.fetchWidget('airtraffic',{latitude,longitude,radius:+range.value});
         if(id!==request)return;
+        if (result.error) {
+          retryAt = Number.isFinite(result.retryAt) ? result.retryAt : Date.now() + 60000;
+          status.textContent = (records.length ? 'Last snapshot retained · ' : '') + result.error;
+          return;
+        }
+        retryAt = 0;
         records=result.aircraft;
         if (!records.some(item=>item.id===selected)) selected=undefined;
         const placeholder=node('option','','Select an aircraft');
@@ -133,7 +140,7 @@ window.AfterglowAirTraffic = {
           const option=node('option','',label(item));option.value=item.id;return option;
         }));
         list.value=selected||'';
-        status.textContent=records.length+' tracked · adsb.lol · '+new Date(result.receivedAt).toLocaleTimeString();
+        status.textContent=records.length+' tracked · '+(result.provider || 'adsb.lol')+' · '+new Date(result.receivedAt).toLocaleTimeString();
         showSelection();paint();
       } catch(error) {
         if(id===request)status.textContent=(records.length?'Last snapshot retained · ':'')+
@@ -177,7 +184,7 @@ window.AfterglowAirTraffic = {
     observer.observe(canvas);
     const timer=setInterval(()=>{
       if(!root.isConnected){clearInterval(timer);observer.disconnect();}
-      else if(!document.hidden&&!root.closest('.widget')?.hidden)void load();
+      else if(Date.now() >= retryAt && !document.hidden && !root.closest('.widget')?.hidden)void load();
     },20000);
     void load();
   },

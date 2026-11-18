@@ -21,26 +21,32 @@ function serverUrl(value) {
 function createHomeAssistant({ safeStorage, fetch, readConfig, writeConfig }) {
   let memoryToken
   let pendingLights
-  const secureStore = () => safeStorage?.isEncryptionAvailable?.() &&
-    safeStorage?.getSelectedStorageBackend?.() !== 'basic_text'
+  async function secureStore() {
+    try {
+      return Boolean(await safeStorage?.isAsyncEncryptionAvailable?.()) &&
+        safeStorage?.getSelectedStorageBackend?.() !== 'basic_text'
+    } catch {
+      return false
+    }
+  }
 
-  function tokenFor() {
+  async function tokenFor() {
     if (memoryToken) return memoryToken
     const stored = readConfig()?.protectedToken
-    if (!stored || !secureStore()) return undefined
+    if (!stored || !await secureStore()) return undefined
     try {
-      return safeStorage.decryptString(Buffer.from(stored, 'base64'))
+      return await safeStorage.decryptStringAsync(Buffer.from(stored, 'base64'))
     } catch {
       return undefined
     }
   }
 
-  function config() {
-    const token = tokenFor()
+  async function config() {
+    const token = await tokenFor()
     return { url: readConfig()?.url || '', configured: Boolean(token), persistent: Boolean(token && !memoryToken) }
   }
 
-  function setConfig({ url, token } = {}) {
+  async function setConfig({ url, token } = {}) {
     let base
     try {
       base = serverUrl(url)
@@ -57,9 +63,9 @@ function createHomeAssistant({ safeStorage, fetch, readConfig, writeConfig }) {
     if (base !== current.url || token !== undefined) sessionToken = undefined
     else next.protectedToken = current.protectedToken
     if (token) {
-      if (secureStore()) {
+      if (await secureStore()) {
         try {
-          next.protectedToken = safeStorage.encryptString(token).toString('base64')
+          next.protectedToken = (await safeStorage.encryptStringAsync(token)).toString('base64')
         } catch {
           sessionToken = token
         }
@@ -72,7 +78,7 @@ function createHomeAssistant({ safeStorage, fetch, readConfig, writeConfig }) {
   }
 
   async function request(path, body) {
-    const token = tokenFor()
+    const token = await tokenFor()
     const url = readConfig()?.url
     if (!token || !url) throw new Error('Connect Home Assistant in Settings.')
     let response

@@ -2,6 +2,44 @@
 
 The project is a Windows-first Electron desktop overlay. The default toggle is Shift+Tab. Widget state is independent for each layout. LIFX Room Studio shares configuration and its active lighting session across layouts.
 
+## Active TODO queue
+
+Reddit Slideshow now loads rendered subreddit or user pages through a hidden Electron BrowserWindow in an isolated anonymous session. It parses rendered post media and pagination, only fetches while viewed, and displays actual page-load errors verbatim. It cannot reuse the default browser's sign-in; signed-in and age-restricted access remains deferred. **Open in Presentation Mode** hands off separately to the default browser. Live Reddit page access remains unverified.
+
+Layout tabs and Ctrl/Alt+middle-click center the active layout's widget cards, capped at 100% and shrinking for oversized content. Ctrl+right-click exits widget focus to the layout, then opens the overview. The current camera framing is saved.
+
+Room Studio has a Windows system-output visualizer that captures loopback audio and sends three frequency bands. Automated/simulated coverage exists; native Windows output capture remains unverified. The visualizer is for live computer output, not audio files.
+
+Screen Sync now applies dominant-color tie handling and tiny last-sent color-noise rejection in both Default and custom profiles. Clear color changes and accumulated ramps remain immediate, with periodic color refresh retained. Default still uses frame-driven capture, 100% sampling, and no added fade. The tray has a stable installation-path-derived Windows GUID and early shutdown cleanup. Coder checks passed ten engine tests and the main smoke test. Live bulb appearance and forced-termination tray behavior remain unverified.
+
+RSS and Reddit Slideshow defer initial loads and refreshes until viewed.
+
+Screen Sync has a Default profile toggle, reconstructed from the initial frame-driven capture notes. Custom capture and sampling selections remain saved. Tray creation is guarded and the icon is explicitly removed on normal shutdown and startup failure.
+
+Room Studio effect, color theme, and speed are now independently selectable. Screen-based modes keep screen-derived colors.
+
+Room Studio now includes four additional spatial effects and six color themes. The speed selector extends to 0.02×. Existing engine tests pass. Live bulb appearance remains to be checked.
+
+| Order | Work | Status |
+| --- | --- | --- |
+| 1 | Always-on-top widget pop-outs. Keep normal minimize behavior and restore the widget to its layout on close | Implemented in source. Native Windows validation pending |
+| 2 | Spotify and MusicBee desktop playback controls | Implemented in source. Native player validation pending |
+| 3 | Artwork for Radarr, Sonarr, Lidarr, and NZBGet cards | Pending |
+| 4 | Signed-in Reddit Slideshow inside Afterglow | Deferred. Current request uses the anonymous slideshow. No login feature is being added |
+| 5 | Cross-widget theme effects | Pending |
+| 6 | Additional data sources, including freight rail near Boardman | Research pending |
+| 7 | Show the locked 70-inch, 16:9 TV sampling view beside the 3D view, with each light's sampling box or circle and a flip control | Implemented. Independent browser tests verify box/circle drawing, swapping, camera flip, and persisted settings |
+| 8 | Draw and manually position one sampling region per light, replacing hidden alternate sampling | Implemented. Browser tests verify displayed geometry equals the start payload, and explicit-region engine tests pass |
+| 9 | Clarify front/back orientation with TV/front at depth zero and an explicit camera flip | Implemented in source. Saved physical positions retained |
+| 10 | Investigate MPC-HC 32-bit with SVP and GPU-related crashes | Capture cleanup and bounded diagnostics implemented. Root cause remains unproven |
+| 11 | Add complementary, pastel, and opposing-color lighting palettes | Implemented in source. Engine tests verify distinct opposing hues and pastel saturation |
+
+The six standalone RSS widgets and supported article thumbnails are present in local source. Reddit-focused tests cover page-loader integration, rendered media parsing, verbatim timeout errors, empty-page distinction, and no rapid retry. Live Reddit availability remains unverified.
+
+Reddit-focused regressions cover the rendered-page loader contract, image/video/RedGIFs slide parsing, exact error display, distinction between page errors and empty pages, and viewed-only loading. Live Reddit availability remains unverified.
+
+Local source also includes layout renaming, the titlebar control reorder, four Weather Map zoom levels, and a read-only Jellyfin widget. Live weather and Jellyfin validation remain pending. Background effects have a toggle, Reddit Slideshow accepts multi-subreddit sources, the clock shows local time, and GPU entries require measured engine activity.
+
 ## File ownership
 
 | Owner | Files |
@@ -100,7 +138,7 @@ Only the listed owner edits a file while work is active. QA sends bugs to the co
 | T26 | Coordinator | Background-only Synthwave wave variants, clean title recovery, LIFX grid and wheel | Implemented |
 | T27 | Globe | Offline map geometry and rotating Earthquakes globe | Implemented and browser-tested |
 | T28 | LAN | Device names, new observations, and Z-Wave JS controls | Implemented and protocol-tested |
-| T29 | Room | LIFX 3D placement, selected-display sync, audio-file visualizer and spatial effects | Implemented |
+| T29 | Room | LIFX 3D placement, selected-display sync, live system-output visualizer and spatial effects | Implemented in source. Windows loopback capture exists; native output validation pending |
 | T30 | Crypto | Top movers and clickable price charts | Implemented and browser-tested |
 | T31 | Coordinator | RSS presets, regional Weather Map and copy to layout | Implemented |
 
@@ -110,15 +148,15 @@ Only the listed owner edits a file while work is active. QA sends bugs to the co
 | ID | Request | Status |
 | --- | --- | --- |
 | T32 | Improve LIFX Room screen sync sampling and persist minimum and maximum brightness | User reported a clear improvement with frame-driven capture and prominent local colors. Simulated fallback and color checks passed. Native frame rate and end-to-end latency remain unmeasured |
-| T33 | Save zoom and pan independently per layout. Add Ctrl+middle-click reset, Ctrl+left-click widget fit, and Ctrl+right-click layout fit | Browser smoke verified widget and layout fit from title bars |
+| T33 | Layout content focus, widget focus, and all-layout overview | Ctrl/Alt+middle-click fits layout cards at a maximum 100%. Ctrl+left-click fits a widget. Ctrl+right-click exits widget focus to layout, then layout to overview. Revised navigation verified by independent QA |
 | T34 | Keep the regional Weather Map's geographic projection proportional as its widget is resized | Implemented in source. Visual verification pending |
 | T35 | Correct the LIFX apartment model proportions and make its room-view canvas independently resizable | Supplied floor plan traced around the measured living room. Expanded view, saved height, and independent floor plan zoom are implemented. Visual verification pending |
 | T36 | Make theme effects react to widget frames and move between widgets, including Dracula bats and Forest animals | Existing effects have theme-specific motifs and widget clipping. Cross-widget interactions still need implementation and review |
-| T37 | Give each RSS feed its own widget and show feed images. Add artwork to Radarr, Sonarr, Lidarr, and NZBGet cards | Outstanding |
-| T38 | Add a Reddit media slideshow for subreddit or user posts, with available signed-in age-restricted access | Outstanding |
+| T37 | Give each RSS feed its own widget and show feed images. Add artwork to Radarr, Sonarr, Lidarr, and NZBGet cards | Supported RSS widgets and feed thumbnails are implemented. Obsolete Reddit RSS presets are omitted from current documentation |
+| T38 | Add a Reddit media slideshow for subreddit or user posts, with available signed-in age-restricted access | Rendered-page slideshow implemented in isolated anonymous Electron session; exact page errors are surfaced. Cannot reuse default-browser sign-in. Signed-in and age-restricted access remain deferred; external Presentation Mode handoff is available |
 | T39 | Pop widgets into their own always-on-top windows that minimize normally and return to the overlay when closed | Outstanding. The main overlay window has always-on-top behavior |
 | T40 | Review outstanding data feeds, including freight rail activity near Boardman, and add sources where usable live data exists | Outstanding |
-| T41 | Control Spotify and MusicBee desktop playback | Outstanding. Saved layouts support legacy Spotify embeds |
+| T41 | Control Spotify and MusicBee desktop playback | Previous, play/pause, and next implemented. Browser wiring verified. Native player validation pending |
 
 ## Local follow-up
 

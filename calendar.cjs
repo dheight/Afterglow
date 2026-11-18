@@ -106,14 +106,19 @@ function createCalendar({ safeStorage, storagePath, fetch, openBrowser }) {
   let refreshOperation
   let eventCache
 
-  function canPersist() {
-    return safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text'
+  async function canPersist() {
+    try {
+      return Boolean(await safeStorage.isAsyncEncryptionAvailable()) &&
+        safeStorage.getSelectedStorageBackend?.() !== 'basic_text'
+    } catch {
+      return false
+    }
   }
 
-  function load() {
+  async function load() {
     try {
-      if (!canPersist()) return
-      const stored = JSON.parse(safeStorage.decryptString(readFileSync(storagePath)))
+      if (!await canPersist()) return
+      const stored = JSON.parse(await safeStorage.decryptStringAsync(readFileSync(storagePath)))
       const credentials = validatedCredentials(stored)
       if (typeof stored.refreshToken !== 'string' || !stored.refreshToken) return
       session = { ...credentials, refreshToken: stored.refreshToken }
@@ -125,12 +130,12 @@ function createCalendar({ safeStorage, storagePath, fetch, openBrowser }) {
 
   function status() { return { connected: Boolean(session), persistent: persisted } }
 
-  function storeSession() {
-    if (!canPersist()) return
+  async function storeSession() {
+    if (!await canPersist()) return
     const { clientId, clientSecret, refreshToken } = session
     const temporary = storagePath + '.tmp'
     try {
-      const encrypted = safeStorage.encryptString(JSON.stringify({ clientId, clientSecret, refreshToken }))
+      const encrypted = await safeStorage.encryptStringAsync(JSON.stringify({ clientId, clientSecret, refreshToken }))
       writeFileSync(temporary, encrypted, { mode: 0o600 })
       renameSync(temporary, storagePath)
       persisted = true
@@ -202,7 +207,7 @@ function createCalendar({ safeStorage, storagePath, fetch, openBrowser }) {
       if (!tokens.refresh_token) throw new Error('Google did not grant offline calendar access. Try connecting again.')
       session = { ...credentials, refreshToken: tokens.refresh_token }
       setAccess(session, tokens)
-      storeSession()
+      await storeSession()
       return status()
     } finally {
       if (connectOperation === operation) connectOperation = undefined
@@ -213,12 +218,12 @@ function createCalendar({ safeStorage, storagePath, fetch, openBrowser }) {
     if (captured.accessToken && captured.expires > Date.now() + 30000) return captured.accessToken
     if (refreshOperation) return refreshOperation
     const operation = requestTokens(captured, { grant_type: 'refresh_token', refresh_token: captured.refreshToken })
-      .then((tokens) => {
+      .then(async (tokens) => {
         if (session !== captured) throw new Error('Google Calendar was disconnected.')
         setAccess(captured, tokens)
         if (tokens.refresh_token) {
           captured.refreshToken = tokens.refresh_token
-          storeSession()
+          await storeSession()
         }
         return captured.accessToken
       })

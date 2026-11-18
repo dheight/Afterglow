@@ -17,6 +17,9 @@ window.AfterglowExtras = (() => {
     todo: { title: 'To-do', icon: '✓', caption: 'Keep a checklist on this layout', width: 290, height: 245 },
     media: { title: 'Media player', icon: '▶', caption: 'Play local audio and video', width: 345, height: 285, legacy: true },
     spotify: { title: 'Spotify', icon: '♫', caption: 'Preview tracks, albums, and playlists', width: 350, height: 275, legacy: true },
+    'spotify-desktop': { title: 'Spotify Desktop', icon: '♫', caption: 'Control the Windows desktop player', width: 320, height: 170 },
+    musicbee: { title: 'MusicBee', icon: '♫', caption: 'Now playing and desktop playback controls', width: 360, height: 220 },
+    'volume-mixer': { title: 'Volume Mixer', icon: '◉', caption: 'Windows master and app volume', width: 370, height: 265 },
     youtube: { title: 'YouTube', icon: '▶', caption: 'Save and open YouTube videos', width: 310, height: 185, legacy: true },
     steam: { title: 'Steam', icon: '◉', caption: 'Steam game news by app ID', width: 345, height: 300 },
     playstation: { title: 'PlayStation', icon: '△', caption: 'Official PlayStation links', width: 290, height: 185, legacy: true },
@@ -218,7 +221,7 @@ window.AfterglowExtras = (() => {
       metrics.append(cpu.block, ram.block);
       root.append(metrics, uptime, gpuNote);
       const showGpu = ({ status, adapters } = { status: 'unavailable', adapters: [] }) => {
-        const visible = adapters.length ? adapters : [{ id: 'pending', load: null }];
+        const visible = adapters.filter(({ load }) => Number.isFinite(load));
         for (const [id, card] of gpuCards) {
           if (visible.some((adapter) => adapter.id === id)) continue;
           card.block.remove();
@@ -241,7 +244,7 @@ window.AfterglowExtras = (() => {
           unavailable: 'GPU counters unavailable',
           unsupported: 'GPU counters require Windows',
         };
-        const note = notes[status] || notes.unavailable;
+        const note = notes[status === 'ready' && !visible.length ? 'unavailable' : status] || notes.unavailable;
         if (gpuNote.textContent !== note) gpuNote.textContent = note;
       };
       let updating = false;
@@ -500,6 +503,200 @@ window.AfterglowExtras = (() => {
       return;
     }
 
+    if (widget.type === 'volume-mixer') {
+      const mixer = node('div', 'volume-mixer');
+      let busy = false;
+      const refresh = button('Refresh');
+      function draw(channels) {
+        mixer.replaceChildren(...channels.map(channel => {
+          const box = node('label', 'mixer-channel');
+          const dial = node('div', 'mixer-dial');
+          const input = node('input');
+          input.type = 'range';
+          input.min = 0;
+          input.max = 100;
+          input.value = channel.volume;
+          input.setAttribute('aria-label', channel.name + ' volume');
+          const value = node('output', 'mixer-value');
+          const paint = () => {
+            dial.style.setProperty('--dial-turn', (-135 + Number(input.value) * 2.7) + 'deg');
+            value.textContent = input.value + '%';
+          };
+          let volumePending;
+          let volumeTimer;
+          let volumeSending = false;
+          const flushVolume = async () => {
+            clearTimeout(volumeTimer);
+            volumeTimer = undefined;
+            if (volumeSending || !volumePending) return;
+            const update = volumePending;
+            volumePending = undefined;
+            volumeSending = true;
+            try {
+              if (!api?.volumeMixer) throw new Error('Volume Mixer requires the Windows desktop app.');
+              currentChannels = await api.volumeMixer(update);
+              status.textContent = '';
+            } catch (error) {
+              status.textContent = String(error?.message || 'Could not adjust the Windows volume.')
+                .replace(/^Error invoking remote method .*?: (?:Error: )?/, '');
+            } finally {
+              volumeSending = false;
+              if (volumePending) volumeTimer = setTimeout(() => void flushVolume(), 0);
+            }
+          };
+          const queueVolume = (volume, flush = false) => {
+            volumePending = { id: channel.id, volume };
+            clearTimeout(volumeTimer);
+            volumeTimer = flush ? undefined : setTimeout(() => void flushVolume(), 80);
+            if (flush) void flushVolume();
+          };
+          let drag;
+          dial.addEventListener('pointerdown', event => {
+            if (event.button !== 0 || busy) return;
+            event.preventDefault();
+            input.focus();
+            drag = { id: event.pointerId, y: event.clientY, volume: Number(input.value) };
+            dial.setPointerCapture(event.pointerId);
+          });
+          const updateDial = event => {
+            if (drag?.id !== event.pointerId) return;
+            input.value = Math.max(0, Math.min(100, drag.volume + Math.round((drag.y - event.clientY) / 1.5)));
+            paint();
+            queueVolume(Number(input.value));
+          };
+          const finishDial = (event, update) => {
+            if (drag?.id !== event.pointerId) return;
+            if (update) updateDial(event);
+            const changed = Number(input.value) !== drag.volume;
+            drag = undefined;
+            if (dial.hasPointerCapture(event.pointerId)) dial.releasePointerCapture(event.pointerId);
+            if (changed) queueVolume(Number(input.value), true);
+          };
+          dial.addEventListener('pointermove', updateDial);
+          dial.addEventListener('pointerup', event => finishDial(event, true));
+          dial.addEventListener('pointercancel', event => finishDial(event, false));
+          dial.addEventListener('lostpointercapture', event => {
+            if (!drag) return;
+            finishDial(event, false);
+          });
+          input.addEventListener('input', paint);
+          input.addEventListener('change', () => queueVolume(Number(input.value), true));
+          dial.append(input);
+          const name = node('span', 'mixer-name', channel.name);
+          name.title = channel.name;
+          box.append(dial, name, value);
+          paint();
+          return box;
+        }));
+      }
+      async function load(update) {
+        if (busy) return;
+        busy = true;
+        refresh.disabled = true;
+        for (const input of mixer.querySelectorAll('input')) input.disabled = true;
+        try {
+          if (!api?.volumeMixer) throw new Error('Volume Mixer requires the Windows desktop app.');
+          const channels = await api.volumeMixer(update);
+          currentChannels = channels;
+          const focused = mixer.contains(root.ownerDocument.activeElement) ? root.ownerDocument.activeElement.getAttribute('aria-label') : null;
+          draw(channels);
+          if (focused) [...mixer.querySelectorAll('input')].find(input => input.getAttribute('aria-label') === focused)?.focus();
+          status.textContent = '';
+        } catch (error) {
+          status.textContent = String(error?.message || 'Could not read the volume mixer.')
+            .replace(/^Error invoking remote method .*?: (?:Error: )?/, '');
+          if (update) draw(currentChannels);
+        } finally {
+          refresh.disabled = false;
+          for (const input of mixer.querySelectorAll('input')) input.disabled = false;
+          busy = false;
+        }
+      }
+      let currentChannels = [];
+      refresh.addEventListener('click', () => void load());
+      root.append(row(refresh), mixer, status);
+      void load();
+      return;
+    }
+    if (widget.type === 'spotify-desktop' || widget.type === 'musicbee') {
+      const player = widget.type === 'musicbee' ? 'musicbee' : 'spotify';
+      const musicBee = player === 'musicbee';
+      const symbols = { previous: '⏮', toggle: '▶', next: '⏭' };
+      const controls = [['previous', 'Previous'], ['toggle', 'Play / Pause'], ['next', 'Next']]
+        .map(([action, label]) => {
+          const control = button(musicBee ? symbols[action] : label);
+          if (musicBee) {
+            control.setAttribute('aria-label', label);
+            control.title = label;
+          }
+          control.addEventListener('click', async () => {
+            if (!api?.controlDesktopPlayback) {
+              status.textContent = 'Playback controls require the Windows desktop app.';
+              return;
+            }
+            for (const item of controls) item.disabled = true;
+            try {
+              await api.controlDesktopPlayback(player, action);
+              status.textContent = '';
+              if (musicBee) void refreshTrack();
+            } catch (error) {
+              status.textContent = String(error?.message || 'Could not control playback.')
+                .replace(/^Error invoking remote method .*?: (?:Error: )?/, '');
+            } finally {
+              for (const item of controls) item.disabled = false;
+            }
+          });
+          return control;
+        });
+      if (!musicBee) {
+        root.append(row(...controls), status);
+        return;
+      }
+      const panel = node('div', 'musicbee-panel');
+      const cover = node('div', 'musicbee-cover');
+      const artwork = node('img');
+      artwork.alt = '';
+      artwork.hidden = true;
+      cover.append(artwork);
+      const title = node('strong', 'musicbee-title', 'No track reported');
+      const artist = node('span', 'musicbee-artist');
+      const album = node('span', 'musicbee-album');
+      const details = node('div', 'musicbee-details');
+      const transport = node('div', 'musicbee-transport');
+      transport.append(...controls);
+      details.append(title, artist, album, transport);
+      panel.append(cover, details);
+      root.append(panel, status);
+      let reading = false;
+      async function refreshTrack() {
+        if (reading || !api?.musicBeeNowPlaying || !context.isWidgetViewed?.(root)) return;
+        reading = true;
+        try {
+          const track = await api.musicBeeNowPlaying();
+          const windowTrack = track?.windowTitle?.match(/^(.+?)\s+[-–—]\s+MusicBee$/i)?.[1];
+          title.textContent = track?.title || windowTrack || (track?.connected ? 'MusicBee is open' : 'Open MusicBee');
+          artist.textContent = track?.artist || (track?.connected ? 'Enable MusicBee’s Windows media integration for track details.' : '');
+          album.textContent = track?.album || '';
+          artist.hidden = !artist.textContent;
+          album.hidden = !album.textContent;
+          cover.classList.toggle('has-artwork', Boolean(track?.artwork));
+          artwork.hidden = !track?.artwork;
+          if (track?.artwork && artwork.getAttribute('src') !== track.artwork) artwork.src = track.artwork;
+          else if (!track?.artwork) artwork.removeAttribute('src');
+          controls[1].textContent = track?.playing ? '⏸' : '▶';
+        } catch {
+          title.textContent = 'Now playing unavailable';
+        } finally {
+          reading = false;
+        }
+      }
+      const timer = setInterval(() => {
+        if (!root.isConnected) clearInterval(timer);
+        else void refreshTrack();
+      }, 5000);
+      requestAnimationFrame(() => { if (root.isConnected) void refreshTrack(); });
+      return;
+    }
     if (widget.type === 'spotify' || widget.type === 'youtube') {
       const spotify = widget.type === 'spotify';
       const details = node('div');

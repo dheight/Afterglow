@@ -35,7 +35,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .primary { border-color:transparent; color:var(--ground); background:var(--accent); font-weight:700; }
 .primary:hover { color:var(--ground); background:color-mix(in srgb,var(--accent) 85%,white); }
 #workspace { position:relative; overflow:hidden; isolation:isolate; }
-#empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; }
+#empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; pointer-events:none; }
+#empty button { pointer-events:auto; }
 #empty .empty-icon { width:62px; height:62px; font-size:36px; }
 #empty h1 { margin:16px 0 8px; font-size:22px; }
 #empty p { margin:0 0 18px; color:var(--muted); }
@@ -53,7 +54,6 @@ kbd { padding:2px 6px; border:1px solid var(--line); border-radius:4px; color:va
 .widget-controls .icon-button { width:26px; height:26px; font-size:15px; border-radius:6px; }
 .widget-controls [aria-pressed=true] { color:var(--accent); background:var(--tint); }
 .widget.title-hidden .widget-titlebar { display:none; }
-.widget.title-hidden:not(.title-peek)::after { content:none; }
 .widget.title-hidden.title-peek .widget-titlebar { position:absolute; inset:0 0 auto; display:flex; }
 .title-reveal { display:none; position:absolute; inset:0 0 auto; height:38px; z-index:1; pointer-events:none; }
 .widget.title-hidden .title-reveal { display:block; }
@@ -180,6 +180,19 @@ body { grid-template-rows:34px minmax(0,1fr); }
 #canvas-scene { position:absolute; z-index:1; inset:0; transform-origin:top left; pointer-events:none; }
 #canvas-scene .widget { pointer-events:auto; }
 #canvas-scene .widget.entering,#canvas-scene .widget.leaving { pointer-events:none; }
+.layout-region { position:absolute; z-index:0; pointer-events:none; border:1px dashed color-mix(in srgb,var(--accent) 54%,var(--line)); border-radius:14px; background:color-mix(in srgb,var(--surface) 16%,transparent); }
+.layout-region.active { border-style:solid; border-color:color-mix(in srgb,var(--accent) 78%,var(--line)); background:color-mix(in srgb,var(--surface) 28%,transparent); }
+#canvas-scene:not([data-focus="overview"]) .layout-region.active { visibility:hidden; }
+.layout-region.drop-target { border:2px solid var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); box-shadow:0 0 28px color-mix(in srgb,var(--accent) 25%,transparent); }
+.layout-region-header { position:absolute; top:-38px; left:8px; max-width:calc(100% - 16px); padding:5px 11px; overflow:hidden; border:1px solid var(--line); border-radius:7px; background:color-mix(in srgb,var(--shade) 92%,transparent); color:var(--ink); font-size:12px; font-weight:700; text-overflow:ellipsis; white-space:nowrap; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; }
+.layout-region-header:active { cursor:grabbing; }
+.layout-widget-preview { position:absolute; display:flex; align-items:flex-start; gap:7px; overflow:hidden; padding:9px; border:1px solid color-mix(in srgb,var(--line) 76%,transparent); border-radius:10px; background:color-mix(in srgb,var(--shade) 73%,transparent); color:var(--muted); font-size:12px; font-weight:650; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; }
+.layout-widget-preview:active { cursor:grabbing; }
+.layout-widget-preview span:first-child { color:var(--accent); }
+.layout-widget-ghost { position:absolute; z-index:9500; width:190px; height:72px; padding:14px; border:1px dashed var(--accent); border-radius:10px; background:color-mix(in srgb,var(--shade) 88%,transparent); color:var(--ink); pointer-events:none; box-shadow:0 16px 38px #0008; }
+.widget-popout { margin:0; width:100vw; height:100vh; overflow:hidden; background:var(--ground); }
+.widget-popout > .widget { inset:0 !important; width:100% !important; height:100% !important; border:0; border-radius:0; box-shadow:none; backdrop-filter:none; }
+.widget-popout > .widget > :is(.widget-titlebar,.title-reveal,.resize-grip) { display:none; }
 #workspace.panning,#workspace.panning * { cursor:grabbing!important; user-select:none!important; }
 .widget {
   --material-fill:90%;
@@ -191,10 +204,6 @@ body { grid-template-rows:34px minmax(0,1fr); }
 }
 [data-material=clear] .widget { --material-fill:64%; --material-blur:0px; }
 [data-material=frosted] .widget { --material-fill:74%; --material-blur:16px; }
-.widget::after {
-  content:""; position:absolute; z-index:3; inset:0 16px auto; height:1px; opacity:.55; pointer-events:none;
-  background:linear-gradient(90deg,var(--accent),transparent 64%);
-}
 .widget.title-peek .widget-titlebar { z-index:5; }
 .widget-titlebar { background:linear-gradient(90deg,var(--shade),color-mix(in srgb,var(--shade) 90%,var(--accent))); }
 .theme-effects { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0; }
@@ -241,11 +250,6 @@ body { grid-template-rows:34px minmax(0,1fr); }
   background:linear-gradient(148deg,color-mix(in srgb,var(--accent) 15%,transparent),transparent 52%),
     color-mix(in srgb,var(--shade) var(--material-fill),transparent);
   box-shadow:0 18px 42px #0006,inset 0 0 0 1px #ffffff0a;
-}
-.widget::after {
-  inset:0 22px auto 10px;
-  height:2px;
-  background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 43%,transparent) 24%,transparent 72%);
 }
 .widget:hover,.widget.pointer-hover {
   border-color:color-mix(in srgb,var(--accent) 76%,var(--line));
@@ -320,7 +324,6 @@ body[data-theme=spectrum] {
 [data-theme=spectrum] .widget[data-widget-type=clock] { --accent:#ad9cff; }
 [data-theme=spectrum] .widget[data-widget-type=notes] { --accent:#ff9fc6; }
 [data-theme=spectrum] .widget[data-widget-type=system] { --accent:#80f5ae; }
-[data-theme=spectrum] .widget::after { opacity:.9; }
 .theme-swatch.spectrum { background:linear-gradient(120deg,#79ffe0 25%,#a58cff 55%,#ff92c6 80%); }
 .theme-effect.spectrum {
   width:48px; height:21px; border:1px solid currentColor; border-left-width:3px; border-right-width:3px;

@@ -86,9 +86,10 @@ window.AfterglowQuakeGlobe = (() => {
 
     function draw() {
       frame = undefined;
-      const { width, height } = canvas.getBoundingClientRect();
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
       if (width < 2 || height < 2) return;
-      const ratio = Math.min(devicePixelRatio || 1, 2);
+      const ratio = Math.min(devicePixelRatio || 1, 2, 2048 / Math.max(width, height));
       const pixelWidth = Math.round(width * ratio);
       const pixelHeight = Math.round(height * ratio);
       if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
@@ -111,6 +112,14 @@ window.AfterglowQuakeGlobe = (() => {
         ];
       }
 
+      function horizon(a, b) {
+        const fraction = a[2] / (a[2] - b[2]);
+        const x = a[0] + (b[0] - a[0]) * fraction - centerX;
+        const y = a[1] + (b[1] - a[1]) * fraction - centerY;
+        const angle = Math.atan2(y, x);
+        return { x: centerX + radius * Math.cos(angle), y: centerY + radius * Math.sin(angle), angle };
+      }
+
       function strokePaths(paths) {
         ctx.beginPath();
         for (const path of paths) {
@@ -121,9 +130,7 @@ window.AfterglowQuakeGlobe = (() => {
               if (prev[2] >= 0 && next[2] >= 0) {
                 ctx.lineTo(next[0], next[1]);
               } else if ((prev[2] >= 0) !== (next[2] >= 0)) {
-                const factor = prev[2] / (prev[2] - next[2]);
-                const x = prev[0] + (next[0] - prev[0]) * factor;
-                const y = prev[1] + (next[1] - prev[1]) * factor;
+                const { x, y } = horizon(prev, next);
                 if (next[2] >= 0) {
                   ctx.moveTo(x, y);
                   ctx.lineTo(next[0], next[1]);
@@ -144,25 +151,31 @@ window.AfterglowQuakeGlobe = (() => {
       ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
       ctx.fillStyle = glow;
       ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = '#e5b152';
-      ctx.stroke();
+      ctx.save();
+      ctx.clip();
       ctx.fillStyle = '#25454a';
       for (const ring of coastlines) {
         const points = ring.map(project);
-        const visible = [];
-        let prior = points.at(-1);
-        for (const next of points) {
-          if ((prior[2] >= 0) !== (next[2] >= 0)) {
-            const t = prior[2] / (prior[2] - next[2]);
-            visible.push([prior[0] + (next[0] - prior[0]) * t, prior[1] + (next[1] - prior[1]) * t]);
+        const first = points.findIndex((point) => point[2] >= 0);
+        if (first < 0) continue;
+        ctx.beginPath();
+        let prior = points[first];
+        let exit;
+        ctx.moveTo(prior[0], prior[1]);
+        for (let index = 1; index <= points.length; index++) {
+          const next = points[(first + index) % points.length];
+          if (prior[2] >= 0 && next[2] < 0) {
+            exit = horizon(prior, next);
+            ctx.lineTo(exit.x, exit.y);
+          } else if (prior[2] < 0 && next[2] >= 0 && exit) {
+            const entry = horizon(prior, next);
+            const sweep = ((entry.angle - exit.angle + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+            ctx.arc(centerX, centerY, radius, exit.angle, exit.angle + sweep, sweep < 0);
+            exit = undefined;
           }
-          if (next[2] >= 0) visible.push(next);
+          if (next[2] >= 0) ctx.lineTo(next[0], next[1]);
           prior = next;
         }
-        if (visible.length < 3) continue;
-        ctx.beginPath();
-        visible.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
         ctx.closePath();
         ctx.fill();
       }
@@ -175,6 +188,12 @@ window.AfterglowQuakeGlobe = (() => {
       ctx.lineWidth = .5;
       ctx.strokeStyle = '#82919c';
       strokePaths(stateLines);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#e5b152';
+      ctx.stroke();
 
       hits = [];
       for (const item of points) {
@@ -253,8 +272,9 @@ window.AfterglowQuakeGlobe = (() => {
 
     function pick(event) {
       const bounds = canvas.getBoundingClientRect();
-      const x = event.clientX - bounds.left;
-      const y = event.clientY - bounds.top;
+      if (!bounds.width || !bounds.height) return;
+      const x = (event.clientX - bounds.left) * canvas.clientWidth / bounds.width;
+      const y = (event.clientY - bounds.top) * canvas.clientHeight / bounds.height;
       let nearest;
       let distance = 14;
       for (const hit of hits) {

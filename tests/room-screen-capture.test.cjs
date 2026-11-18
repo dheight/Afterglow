@@ -15,21 +15,26 @@ async function startCapture(frameDriven) {
   let resolveSend
   let pixel = [255, 0, 128, 255]
   const packets = []
+  let stops = 0
+  let pauses = 0
+  let removals = 0
+  let canvas
   const video = {
+    pause() { pauses++ }, remove() { removals++ },
     play: async () => {}, readyState: 2,
     requestVideoFrameCallback(run) { callback = run; return 1 },
     cancelVideoFrameCallback() {},
   }
-  const track = { addEventListener() {}, stop() {} }
+  const track = { addEventListener() {}, stop() { stops++ } }
   const stream = { getTracks: () => [track], getVideoTracks: () => [track] }
   const context = { drawImage() {}, getImageData: () => ({ data: Uint8ClampedArray.from(pixel) }) }
-  const window = { roomScreenCapture: { sendFrame(bitmap, producer) {
+  const window = { addEventListener() {}, roomScreenCapture: { sendFrame(bitmap, producer) {
     packets.push({ bitmap: Array.from(bitmap), producer })
     return new Promise((resolve) => { resolveSend = resolve })
   } } }
   runInNewContext(captureSource, {
     window,
-    document: { body: { append() {} }, createElement: (tag) => tag === 'video' ? video : { getContext: () => context } },
+    document: { body: { append() {} }, createElement: (tag) => tag === 'video' ? video : (canvas = { getContext: () => context }) },
     navigator: { mediaDevices: { getDisplayMedia: async () => stream } },
     HTMLMediaElement: { HAVE_CURRENT_DATA: 2 }, performance: { now: () => now },
     setInterval(run) { poll = run; return 1 }, clearInterval() {},
@@ -37,12 +42,40 @@ async function startCapture(frameDriven) {
   await window.startRoomScreenCapture(frameDriven)
   return {
     packets,
+    resources: () => ({ stops, pauses, removals, detached: video.srcObject === null, width: canvas.width, height: canvas.height }),
+    stop: () => window.stopRoomScreenCapture(),
     frame(at) { now = at; callback() },
     poll(at) { now = at; poll() },
     setPixel(value) { pixel = value },
     async finishSend() { resolveSend(); await new Promise(setImmediate) },
   }
 }
+
+test('stopping capture prevents further frame and polling publications', async () => {
+  const capture = await startCapture(true)
+  capture.stop()
+  capture.stop()
+  capture.frame(33)
+  capture.poll(400)
+  assert.equal(capture.packets.length, 0)
+  assert.deepEqual(capture.resources(), { stops: 1, pauses: 1, removals: 1, detached: true, width: 0, height: 0 })
+})
+
+test('a stream arriving after cancellation is released without creating capture resources', async () => {
+  let resolveMedia
+  let stops = 0
+  const window = { addEventListener() {} }
+  runInNewContext(captureSource, {
+    window,
+    navigator: { mediaDevices: { getDisplayMedia: () => new Promise(resolve => { resolveMedia = resolve }) } },
+    document: { createElement() { throw new Error('Late stream must not create a video') } },
+  })
+  const starting = window.startRoomScreenCapture()
+  window.stopRoomScreenCapture()
+  resolveMedia({ getTracks: () => [{ stop() { stops++ } }] })
+  await starting
+  assert.equal(stops, 1)
+})
 
 test('frame-driven capture skips queued frames and falls back to polling if callbacks stall', async () => {
   const capture = await startCapture(true)

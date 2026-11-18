@@ -20,16 +20,20 @@ window.AfterglowEffects = (() => {
   let seismic;
   const lastScene = new Map();
   let maskFrame;
+  let lastHover = -Infinity;
+  let lastCrossWidget = -Infinity;
 
   function trackWidgetMask(workspace) {
     if (maskFrame) return;
     let previous;
     function draw() {
       maskFrame = undefined;
-      if (!layer?.childElementCount) return;
+      if (!layer?.childElementCount || document.hidden) return;
       const bounds = workspace.getBoundingClientRect();
       const rectangle = (left, top, right, bottom) => `M ${left} ${top} H ${right} V ${bottom} H ${left} Z`;
-      const visible = [...workspace.querySelectorAll('.widget:not([hidden]):not(.leaving)')].map((widget) => {
+      const visible = [...workspace.querySelectorAll(
+        '.widget:not([hidden]):not(.leaving), .layout-widget-preview[data-widget-id]:not([hidden]):not(.leaving)',
+      )].map((widget) => {
         const box = widget.getBoundingClientRect();
         return {
           left: Math.max(0, Math.round(box.left - bounds.left)),
@@ -38,6 +42,9 @@ window.AfterglowEffects = (() => {
           bottom: Math.min(bounds.height, Math.round(box.bottom - bounds.top)),
         };
       }).filter(({ left, right, top, bottom }) => right > left && bottom > top);
+      const signature = JSON.stringify([bounds.width, bounds.height, visible]);
+      maskFrame = setTimeout(draw, 83);
+      if (signature === previous) return;
       const edges = [...new Set(visible.flatMap(({ left, right }) => [left, right]))].sort((a, b) => a - b);
       let shape = rectangle(0, 0, bounds.width, bounds.height);
       // Cut disjoint slices so overlapping cards never expose an effect through their overlap.
@@ -56,15 +63,114 @@ window.AfterglowEffects = (() => {
         }
         if (top !== undefined) shape += rectangle(left, top, right, bottom);
       }
-      if (shape !== previous) layer.style.clipPath = `path(evenodd, "${shape}")`;
-      previous = shape;
-      maskFrame = requestAnimationFrame(draw);
+      layer.style.clipPath = `path(evenodd, "${shape}")`;
+      previous = signature;
     }
     draw();
   }
 
+  function widgetFrames(workspace) {
+    const workspaceBox = workspace.getBoundingClientRect();
+    return [...workspace.querySelectorAll('.widget:not([hidden]):not(.leaving), .layout-widget-preview[data-widget-id]')]
+      .map((element) => ({ element, box: element.getBoundingClientRect() }))
+      .filter(({ box }) => box.width > 0 && box.height > 0 && box.right > workspaceBox.left &&
+        box.left < workspaceBox.right && box.bottom > workspaceBox.top && box.top < workspaceBox.bottom);
+  }
+
+  function edgePoint(box, toward) {
+    const center = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+    let dx = toward.x - center.x;
+    let dy = toward.y - center.y;
+    if (Math.abs(dx) + Math.abs(dy) < 1) { dx = 1; dy = 0; }
+    const scaleX = Math.abs(dx) ? box.width / 2 / Math.abs(dx) : Infinity;
+    const scaleY = Math.abs(dy) ? box.height / 2 / Math.abs(dy) : Infinity;
+    const scale = Math.min(scaleX, scaleY);
+    return { x: center.x + dx * scale, y: center.y + dy * scale };
+  }
+
+  function emitCrossWidget(workspace, context, theme) {
+    const now = performance.now();
+    if (now - lastCrossWidget < 1500 || layer.childElementCount > 50) return false;
+    const widgets = widgetFrames(workspace);
+    if (widgets.length < 2) return false;
+    const fromPoint = Number.isFinite(context.x) && Number.isFinite(context.y)
+      ? { x: context.x, y: context.y } : null;
+    const source = widgets.find(({ element, box }) => {
+      if (context.frame) return Math.abs(box.left - context.frame.left) < 1 &&
+        Math.abs(box.top - context.frame.top) < 1 && Math.abs(box.width - context.frame.width) < 1 &&
+        Math.abs(box.height - context.frame.height) < 1;
+      return fromPoint && fromPoint.x >= box.left && fromPoint.x <= box.right &&
+        fromPoint.y >= box.top && fromPoint.y <= box.bottom;
+    });
+    if (!source) return false;
+    const sourceLayout = source.element.closest('.layout-region')?.dataset.layoutId;
+    let destinations = widgets.filter((entry) => entry.element !== source.element);
+    if (sourceLayout) {
+      const otherLayouts = destinations.filter(({ element }) => {
+        const layoutId = element.closest('.layout-region')?.dataset.layoutId;
+        return layoutId && layoutId !== sourceLayout;
+      });
+      if (otherLayouts.length) destinations = otherLayouts;
+    }
+    const destination = destinations[Math.floor(Math.random() * destinations.length)];
+    const sourceCenter = { x: (source.box.left + source.box.right) / 2, y: (source.box.top + source.box.bottom) / 2 };
+    const destinationCenter = { x: (destination.box.left + destination.box.right) / 2,
+      y: (destination.box.top + destination.box.bottom) / 2 };
+    const start = edgePoint(source.box, destinationCenter);
+    const finish = edgePoint(destination.box, sourceCenter);
+    const workspaceBox = workspace.getBoundingClientRect();
+    const dx = finish.x - start.x;
+    const dy = finish.y - start.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 40) return false;
+    const bend = (Math.random() < .5 ? -1 : 1) * Math.min(28, length * .08);
+    const middleX = dx * .5 - (dy / length) * bend;
+    const middleY = dy * .5 + (dx / length) * bend;
+    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    const traveler = document.createElement('i');
+    traveler.className = 'theme-effect stream';
+    traveler.dataset.scene = 'cross-widget';
+    traveler.style.left = (start.x - workspaceBox.left) + 'px';
+    traveler.style.top = (start.y - workspaceBox.top) + 'px';
+    layer.append(traveler);
+    const duration = context.intensity === 'soft' ? 1450 : 1100;
+    const animation = traveler.animate([
+      { transform: `translate(-50%,-50%) rotate(${angle}deg) scale(.45)`, opacity: 0 },
+      { transform: `translate(calc(-50% + ${middleX}px),calc(-50% + ${middleY}px)) rotate(${angle}deg) scale(1)`,
+        opacity: .9, offset: .52 },
+      { transform: `translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px)) rotate(${angle}deg) scale(.65)`, opacity: .15 },
+    ], { duration, easing: 'ease-in-out', fill: 'both' });
+    animation.finished.then(() => traveler.remove(), () => traveler.remove());
+
+    // The widget mask cuts the cards themselves out of the effect layer, so the
+    // arrival glints sit just outside the destination edge in the open gutter.
+    const arrivalX = finish.x - dx / length * 8 - workspaceBox.left;
+    const arrivalY = finish.y - dy / length * 8 - workspaceBox.top;
+    for (let index = 0; index < 3 && layer.childElementCount < 55; index++) {
+      const spark = document.createElement('i');
+      spark.className = 'theme-effect star-dust';
+      spark.dataset.scene = 'cross-widget';
+      spark.style.left = (arrivalX + (index - 1) * 8) + 'px';
+      spark.style.top = arrivalY + (index % 2 ? 5 : -5) + 'px';
+      layer.append(spark);
+      const glint = spark.animate([
+        { transform: 'translate(-50%,-50%) scale(.2)', opacity: 0 },
+        { transform: 'translate(-50%,-50%) scale(1.1)', opacity: .9, offset: .35 },
+        { transform: 'translate(-50%,-50%) scale(.25)', opacity: 0 },
+      ], { duration: 520, delay: duration - 280 + index * 35, fill: 'both' });
+      glint.finished.then(() => spark.remove(), () => spark.remove());
+    }
+    lastCrossWidget = now;
+    return true;
+  }
+
   function trigger(theme, event, context = {}) {
     if (reduced.matches || context.intensity === 'off' || !context.workspace) return;
+    if (event === 'hover') {
+      const now = performance.now();
+      if (now - lastHover < 160) return;
+      lastHover = now;
+    }
     if (event === 'select') clear();
     if (!layer) {
       layer = document.createElement('div');
@@ -89,6 +195,10 @@ window.AfterglowEffects = (() => {
     const choices = (themes[theme] || themes.nord).filter(scene => scene !== lastScene.get(theme));
     const scene = choices[Math.floor(Math.random() * choices.length)];
     lastScene.set(theme, scene);
+    if (Math.random() < .32 && emitCrossWidget(context.workspace, context, theme)) {
+      trackWidgetMask(context.workspace);
+      return;
+    }
     const rand = (min,max) => min + Math.random() * (max-min);
     const frame = (dx,dy,scale,opacity,turn=0) => ({
       transform: `translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px)) rotate(${turn}deg) scale(${scale})`, opacity,
@@ -174,7 +284,12 @@ window.AfterglowEffects = (() => {
     trackWidgetMask(context.workspace);
   }
 
-  function clear() { seismic?.clear(); layer?.replaceChildren(); }
+  function clear() {
+    clearTimeout(maskFrame);
+    maskFrame = undefined;
+    seismic?.clear();
+    layer?.replaceChildren();
+  }
   window.addEventListener('blur', clear);
   return { trigger, clear };
 })();

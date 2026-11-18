@@ -1,5 +1,77 @@
 # Afterglow Overlay project log
 
+## Current navigation update
+
+- Layout focus centers actual widget cards at 100%, shrinking only when they exceed the viewport. Ctrl/Alt+middle-click selects that frame. Ctrl+right-click exits widget focus to the layout, then returns to the all-layout overview. Earlier saved-view restoration and reset-widget gesture entries below are superseded.
+- Earlier RSS/JSON slideshow experiments below are historical and superseded by the current source. Current feed documentation omits the obsolete r/gaming and r/technology RSS presets.
+
+## Widget and feed follow-up
+
+- Independent QA verified actual box/circle drawing, manual mapping, global sampling scale and Default geometry, engine start-payload equality, view flipping/swapping without physical-position changes, and persisted Chase/Pastels/Glacial settings. Legacy Aurora settings migrate correctly. Thirteen engine/geometry tests, syntax checks, and existing canvas/slideshow smoke checks pass.
+
+- Added a locked 70-inch 16:9 sampling canvas alongside physical placement. A selected light gets one box or circle drawn directly on the TV map, independent manual positioning, and visible global sampling scaling. UI-started fixtures always use explicit regions with no hidden secondary sampling. Legacy engine callers without a region keep their prior behavior.
+- Added TV/front and rear orientation labels, a physical camera flip, panel swapping, and multi-color complementary, opposing, and pastel palettes independent of effect and speed. Thirteen engine/geometry tests and syntax checks pass. Native light appearance remains unverified.
+- Capture lifecycle now releases stream/video/canvas resources idempotently with generation guards against late media callbacks. Capture, overlay, and GPU failures write bounded diagnostics to `capture-errors.json` under user data. GPU failure stops Room Studio capture. Four capture tests and independent QA passed. MPC-HC/SVP crash causation remains unproven.
+
+- Verified the restored anonymous RSS slideshow through four backend regressions, syntax checks, and independent browser checks for direct videos/RedGIFs, 34-slide pagination, 20 combined sources, unavailable-source fallback, viewed-only loads, and no metadata lookups.
+- Queued the 70-inch 16:9 TV sampling view, per-light region and manual dead-zone controls, front/back mapping correction, MPC-HC 32-bit/SVP GPU crash diagnosis, and complementary/pastel/opposing palettes. No login feature is being added for the current slideshow request.
+
+- At Daniel's request, reconstructed the earlier anonymous RSS slideshow with images/GIFs, direct MP4/WebM, and feed-exposed RedGIFs players. Retained combined sources, fitting, pagination, playback controls, and viewed-only fetching. Removed the later JSON/metadata/access/cooldown experiments. No committed exact slideshow baseline exists, so this was a surgical local restoration. Earlier log entries below record superseded experiments.
+
+- Treat public-listing HTTP 403 as access refused. Pause scheduled retries until explicit Refresh or source submission, retain loaded slides, and avoid a misleading retry countdown or deleted-source claim.
+
+- Applied common dominant-color tie handling and tiny last-sent color-noise rejection to Default and custom Screen Sync, retaining immediate larger changes, accumulated ramps, and the 500 ms refresh. Default keeps frame-driven capture, 100% sampling, and zero added fade.
+- Added a stable installation-path-derived Windows tray GUID and early normal-shutdown cleanup. Coder checks passed ten engine tests and the main smoke test. Live bulb behavior and forced-termination icon cleanup remain unverified.
+
+- Switched Reddit Slideshow to public JSON listings after confirming Reddit retired RSS on November 13. Listing responses carry gallery, RedGIFs, and video metadata, avoiding extra enrichment requests. Pagination uses Reddit's returned cursor. Private, sign-in-only, unavailable, and rate-limited responses remain visible failures. Reddit RSS presets explain retirement. [Official notice](https://support.reddithelp.com/hc/en-us/articles/55472297340308-Changelog-November-10-2026)
+
+- Replaced automatic per-slide wrapper and JSON requests with one metadata request for up to 25 posts, caching each result for five minutes. Direct feed video links still play immediately. Paced missing-source fallback at one source every 30 seconds and cached missing feeds for ten minutes.
+
+- Split video-wrapper and Reddit feed/JSON cooldowns by origin, preserved exact retry deadlines through IPC, and added an honest slideshow countdown. Optional video lookup failures pause further lookups with sparse retries after cooldown. Architect observed a real Reddit feed HTTP 429 today, so provider availability remains external.
+
+- Fixed eager RSS/Reddit loads while widgets are hidden or offscreen. Initial loads, refreshes, source changes, and video lookups now wait until viewed.
+- Fixed slideshow timeout recovery with a 15-second feed deadline and a short retry delay. Shared Reddit rate-limit handling now includes media metadata and embedded-player lookups. Serialized and coalesced metadata requests prevent parallel lookup bursts.
+
+- Corrected the widget-data handler's async declaration after feed-error handling introduced an await.
+
+- Fixed Reddit fallback to skip only missing feeds (404/410). Rate limits now pause feed requests across widgets for at least five minutes and honor longer Retry-After delays. Keep loaded slides, deduplicate in-flight requests, accept Reddit source URLs, and report expected feed failures inside widgets.
+
+- Added Screen Sync's Default profile toggle, preserving custom capture and sampling settings. Reconstructed the original frame-driven profile from the log because that intermediate state has no separate commit.
+- Prevent duplicate tray creation and explicitly destroy the notification icon on normal shutdown and startup failure. Windows may retain ghost icons after a forced termination until the notification area refreshes.
+
+- Separated room color themes from spatial effects and speed. Theme colors replace hue and saturation while the selected effect controls spatial brightness. Existing theme-only selections migrate to Breathing Room with that theme.
+
+- Added four position-aware room effects and six color themes. Extended effect speed down to 0.02× and reduced Slow from 0.5× to 0.1×. The eight existing room-engine tests pass.
+
+- Redesigned MusicBee around cover art, track details, and icon controls. Read now-playing details from MusicBee's Windows media session.
+
+- Added themed rotary controls for the default Windows output and its app audio sessions.
+
+- Confirmed RedGIFs playback on Daniel's setup. Added separate Spotify Desktop and MusicBee widgets for previous, play/pause, and next.
+
+- Start Reddit Slideshow automatically when the widget opens. A manual pause applies while that widget is open.
+
+- When an active Reddit slide has only a thumbnail, check the post metadata for a playable URL. Keep the thumbnail if Reddit does not expose the clip.
+
+- Reddit Slideshow opens RedGIFs links in the embedded player when the public feed exposes a watch or embed URL.
+
+- Reddit Slideshow plays direct MP4 and WebM clips exposed by public feeds on Reddit media hosts. Clips loop muted and pause with the slideshow or when it is out of view.
+
+- Removed the Reddit Slideshow's 25-image cap. It appends unseen previews from later public feed pages and loops loaded slides when there are no more.
+
+- Added Local, Metro, Regional, and Wide Weather Map zoom levels with separate model grids and a displayed map span.
+- Added layout renaming and placed zoom percentage and hotkey immediately left of Settings. Added Jellyfin library counts and active streams through Connections.
+- Added the background-effects toggle and reduced mask updates. Reddit Slideshow now fits its image, supports combined subreddits, and pauses out of view. The clock uses local time and GPU entries require usable telemetry.
+
+- Widget snapping now happens on release. Reddit Slideshow adds keyboard navigation, slide timing, multi-image previews, and a handoff to the Presentation Mode browser extension.
+- Added Reddit Slideshow with source selection, post links, automatic playback, and manual navigation. It uses public image previews when Reddit’s feeds return them. Signed-in access is a separate queue item.
+- Added thumbnails announced by RSS and Atom feeds. Kept separate widgets for all six presets and tracked remaining feature work in the active TODO queue.
+- Added individual widgets for the six RSS feed presets while preserving existing RSS Reader layouts.
+- Added a 16-pixel snap grid for widget moves and resizes, with a Widgets setting and a temporary Shift override.
+- Removed the duplicate title bar accent stroke and removed the extra delay ahead of the two-second hover to reveal a hidden title bar.
+- Matched the Weather Map viewport to its sampled model grid and added numeric layer legends and a selected-area readout.
+- Added an Airplanes.live fallback and retry cooldown for Air Traffic. Expected outages show in the widget, which retains its last aircraft snapshot.
+
 ## Room Studio screen sync follow-up
 
 - Integrated the upstream map and saved-layout changes through 2942883. The earthquake details overlay includes depth and coordinates, and current Room Studio keeps compatibility with older saved configurations and zoom values.
@@ -106,3 +178,9 @@
 - Gave the Earthquakes globe most of the widget space. Edge smoke covered marker details, Reset, and feed refresh preserving the view.
 - Confirmed that the Spotify widget embeds Spotify content and the main overlay owns the always-on-top window. Desktop playback controls for Spotify and MusicBee and separate widget pop-outs remain open.
 - Syntax checks and the targeted canvas, main-process, grouping, and calendar smoke suites passed. The broader overlay and widget suites reached stale expectations around the north resize grip and Calendar details UI. No build was made.
+
+## Current verified source status
+
+- Superseded navigation behavior recorded for history: layout canvas zoom and pan were stored per layout, and returning to a layout restored its saved view. The current independently verified navigation centers widget-card content at up to 100%, hides the active outline in layout focus, and uses Ctrl+right-click to move from layout focus to the all-layout overview.
+- Replaced the audio-file visualizer path with live Windows system-output loopback and three frequency bands. Automated capture/analyzer coverage is present; native Windows output capture remains unverified.
+- Reddit Slideshow loads rendered posts in a hidden Electron page using an isolated anonymous session. The renderer surfaces page-load errors verbatim and distinguishes an empty page; focused tests cover slide parsing, media types, error display, and no rapid retry. The loader cannot reuse default-browser sign-in, and live Reddit access remains unverified. Open in Presentation Mode remains a separate default-browser handoff.

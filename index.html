@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src overlay-media:; media-src overlay-media:; frame-src https://open.spotify.com; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data: overlay-media: https://cdn.arstechnica.net https://*.bbci.co.uk https://i.ytimg.com https://*.vox-cdn.com https://*.redd.it; media-src overlay-media: https://v.redd.it https://preview.redd.it https://i.redd.it; frame-src https://open.spotify.com https://www.redgifs.com/ifr/; base-uri 'none'; form-action 'none'; connect-src 'none'">
   <title>Afterglow Overlay</title>
   <link rel="stylesheet" href="overlay.css">
   <link rel="stylesheet" href="extras.css">
@@ -19,6 +19,7 @@
   <script defer src="quake-globe.js"></script>
   <script defer src="public-widgets.js"></script>
   <script defer src="map-feed-widgets.js"></script>
+  <script defer src="room-sampling.js"></script>
   <script defer src="lifx-room.js"></script>
   <script defer src="space-widget.js"></script>
   <script defer src="air-traffic.js"></script>
@@ -43,10 +44,11 @@
     </nav>
     <div class="toolbar">
       <button type="button" class="primary" id="widget-add" aria-expanded="false">＋ Widget</button>
+      <button type="button" id="canvas-reset" title="Reset canvas view · Left Alt + wheel to zoom · Middle drag or both buttons to pan" aria-label="Reset canvas view">100%</button>
+      <button type="button" class="icon-button" id="canvas-fit-all" title="Fit all layouts on the shared canvas" aria-label="Fit all layouts">▧</button>
+      <kbd id="shortcut-label" title="Toggle overlay">Shift + Tab</kbd>
       <button type="button" class="icon-button" id="settings-open" title="Settings" aria-label="Settings">⚙</button>
       <button type="button" class="icon-button" id="overlay-hide" title="Hide overlay" aria-label="Hide overlay">×</button>
-      <button type="button" id="canvas-reset" title="Reset canvas view · Left Alt + wheel to zoom · Middle drag or both buttons to pan" aria-label="Reset canvas view">100%</button>
-      <kbd id="shortcut-label" title="Toggle overlay">Shift + Tab</kbd>
     </div>
   </header>
   <main id="workspace" aria-label="Widget workspace">
@@ -64,8 +66,8 @@
         <div class="setting-row"><span id="media-name">No media selected</span><button type="button" id="media-pick">Choose file</button></div>
         <label class="setting-row" for="background-opacity">Opacity <input type="range" id="background-opacity" min="0" max="100" step="1"><output id="opacity-value"></output></label>
       </fieldset>
-      <fieldset><legend>Widgets</legend><label class="setting-row"><span>Material</span><select id="widget-material"><option value="tinted">Tinted glass</option><option value="clear">Clear glass</option><option value="frosted">Frosted glass</option></select></label><div class="setting-row"><button id="restore-titles" type="button">Restore all title bars in this layout</button></div><label class="setting-row"><span>Content padding</span><input type="range" id="widget-padding" min="0" max="32" step="1"><output id="padding-value"></output></label><label class="setting-row"><span>Glow</span><input type="range" id="widget-glow" min="0" max="100" step="1"><output id="glow-value"></output></label></fieldset>
-      <fieldset><legend>Background motion</legend><label>Intensity<select id="widget-motion"><option value="full">Full</option><option value="soft">Soft</option><option value="off">Off</option></select></label></fieldset>
+      <fieldset><legend>Widgets</legend><label class="setting-row"><span>Material</span><select id="widget-material"><option value="tinted">Tinted glass</option><option value="clear">Clear glass</option><option value="frosted">Frosted glass</option></select></label><label class="setting-row"><span>Snap widgets to grid</span><input id="widget-snap-grid" type="checkbox"></label><div class="setting-row"><button id="restore-titles" type="button">Restore all title bars in this layout</button></div><label class="setting-row"><span>Content padding</span><input type="range" id="widget-padding" min="0" max="32" step="1"><output id="padding-value"></output></label><label class="setting-row"><span>Glow</span><input type="range" id="widget-glow" min="0" max="100" step="1"><output id="glow-value"></output></label></fieldset>
+      <fieldset><legend>Background motion</legend><label class="setting-row"><span>Background effects</span><input id="background-effects" type="checkbox"></label><label>Intensity<select id="widget-motion"><option value="full">Full</option><option value="soft">Soft</option></select></label></fieldset>
       <fieldset id="connections-section"><legend>Connections</legend><div id="local-connections"></div></fieldset>
       <fieldset><legend>Overlay shortcut</legend><form id="shortcut-form"><div class="setting-row"><input id="shortcut-input" aria-label="Shortcut" placeholder="Shift+Tab" required><button type="submit">Save</button></div><p id="shortcut-error" role="status"></p></form></fieldset>
     </div>

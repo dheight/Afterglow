@@ -35,12 +35,12 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture, on
     setView({ x: 0, y: 0, scale: 1 });
   }
 
-  function fitBounds(bounds) {
+  function fitBounds(bounds, maximumScale = 64) {
     if (!bounds || !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y) ||
         !Number.isFinite(bounds.width) || !Number.isFinite(bounds.height) || bounds.width <= 0 || bounds.height <= 0) return;
     const availableWidth = Math.max(1, workspace.clientWidth - 48);
     const availableHeight = Math.max(1, workspace.clientHeight - 48);
-    scale = Math.max(.015625, Math.min(64, availableWidth / bounds.width, availableHeight / bounds.height));
+    scale = Math.max(.015625, Math.min(maximumScale, availableWidth / bounds.width, availableHeight / bounds.height));
     x = (workspace.clientWidth - bounds.width * scale) / 2 - bounds.x * scale;
     y = (workspace.clientHeight - bounds.height * scale) / 2 - bounds.y * scale;
     draw();
@@ -74,7 +74,8 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture, on
   const inWorkspace = (event) => workspace.contains(event.target) ||
     workspace.contains(document.elementFromPoint(event.clientX, event.clientY));
   window.addEventListener('mousedown', (event) => {
-    if (!event.ctrlKey || pan || !inWorkspace(event) || ![0, 1, 2].includes(event.button)) return;
+    const shortcutHeld = event.ctrlKey || (event.altKey && event.button === 1);
+    if (!shortcutHeld || pan || !inWorkspace(event) || ![0, 1, 2].includes(event.button)) return;
     // Prefer the original event path so Ctrl-clicks on titlebar buttons and text
     // still resolve to their containing widget before title peek or pointer routing changes.
     const card = event.composedPath().find((entry) =>
@@ -82,7 +83,7 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture, on
     ) || event.target?.closest?.('.widget') ||
       document.elementFromPoint(event.clientX, event.clientY)?.closest('.widget');
     const action = event.button === 0 ? (card ? 'fit-widget' : '') :
-      event.button === 1 ? (card ? 'reset-widget' : 'reset-canvas') : 'fit-layout';
+      event.button === 1 ? 'reset-canvas' : 'fit-layout';
     if (!action) return;
     event.preventDefault();
     event.stopImmediatePropagation();

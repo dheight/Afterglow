@@ -6,6 +6,7 @@ window.AfterglowLocalWidgets = (() => {
     sonarr: ['Sonarr', '◫', 'TV shows'],
     lidarr: ['Lidarr', '♫', 'Artists'],
     immich: ['Immich', '◈', 'Photo and video library'],
+    jellyfin: ['Jellyfin', '▶', 'Media library and active streams'],
     pihole: ['Pi-hole', '⛨', 'DNS queries and blocked traffic'],
     nzbget: ['NZBGet', '↓', 'Usenet downloads'],
   };
@@ -90,6 +91,7 @@ window.AfterglowLocalWidgets = (() => {
       const details = section(type, name);
       const form = node('form', 'connection-fields');
       const port = input('Service port', { type: 'number', min: '1', max: '65535', required: true });
+      const address = input('Jellyfin server address', { required: true, placeholder: '192.168.1.10' });
       const username = input('NZBGet username', { placeholder: 'Username', autocomplete: 'off' });
       const credential = input('Service credential', { type: 'password', autocomplete: 'off' });
       const message = node('div', 'connection-status');
@@ -99,6 +101,7 @@ window.AfterglowLocalWidgets = (() => {
       const update = (value) => {
         if (!value) return;
         port.value = value.port;
+        address.value = value.address;
         username.value = value.username || '';
         const kind = type === 'pihole' ? 'App password or API token' : type === 'nzbget' ? 'Password' : 'API key';
         credential.placeholder = value.configured ? kind + ' configured' : kind;
@@ -109,6 +112,7 @@ window.AfterglowLocalWidgets = (() => {
         try {
           const result = await api.setLocalServiceConfig({
             id: type, port: +port.value, ...(type === 'nzbget' && { username: username.value.trim() }),
+            ...(type === 'jellyfin' && { address: address.value.trim() }),
             ...(clear || credential.value ? { secret: clear ? '' : credential.value.trim() } : {}),
           });
           credential.value = '';
@@ -118,6 +122,7 @@ window.AfterglowLocalWidgets = (() => {
           message.textContent = errorText(error);
         } finally { submit.disabled = false; }
       };
+      if (type === 'jellyfin') form.append(inputLabel('Server address', address));
       form.append(inputLabel('Port', port));
       if (type === 'nzbget') form.append(inputLabel('Username', username));
       form.append(inputLabel(type === 'pihole' ? 'Credential' : type === 'nzbget' ? 'Password' : 'API key', credential));
@@ -314,12 +319,26 @@ window.AfterglowLocalWidgets = (() => {
       layoutControls.append(refresh, densityLabel);
       let currentLights = [];
       let draggedLight;
+      let roomFixtureIds = new Set();
       function drawLights() {
         const order = Array.isArray(state.lifxOrder) ? state.lifxOrder : [];
         const rank = (light) => { const index = order.indexOf(light.id); return index < 0 ? Infinity : index; };
         const sorted = [...currentLights].sort((a,b) => rank(a) - rank(b));
         list.replaceChildren(...(sorted.length ? sorted.map(controls)
           : [node('p', 'local-summary', 'No LIFX lights found. Connect this PC and the lights to the same network, then select Find lights.')]));
+      }
+      function updateWheelLocks() {
+        for (const item of list.querySelectorAll('[data-light-id]')) {
+          const wheel = item.querySelector('.lifx-color-wheel');
+          const note = item.querySelector('.lifx-room-wheel-lock');
+          const locked = roomFixtureIds.has(item.dataset.lightId);
+          if (!wheel || !note) continue;
+          wheel.inert = locked;
+          wheel.setAttribute('aria-disabled', String(locked));
+          wheel.classList.toggle('lifx-wheel-room-locked', locked);
+          wheel.title = locked ? 'Room Studio is controlling this light. Stop its active effect to use this color wheel.' : '';
+          note.hidden = !locked;
+        }
       }
       function moveLight(source, target) {
         const ids = [...list.querySelectorAll('[data-light-id]')].map(item => item.dataset.lightId);
@@ -389,6 +408,10 @@ window.AfterglowLocalWidgets = (() => {
         const mark = node('span', 'lifx-wheel-marker');
         wheel.append(mark);
         item.append(wheel);
+        const roomLock = node('div', 'widget-caption lifx-room-wheel-lock');
+        roomLock.hidden = true;
+        roomLock.textContent = 'Room Studio is controlling this light. Stop its active effect to use this color wheel.';
+        item.append(roomLock);
         const temperature = range('White temperature', 2500, 9000, Math.round(light.kelvin ?? 3500), ' K');
         let hue = Math.round(light.hue ?? 0) % 360;
         let saturation = Math.round(light.saturation ?? 0);
@@ -408,21 +431,89 @@ window.AfterglowLocalWidgets = (() => {
           saturation = Math.min(100, Math.round(200 * Math.hypot(x, y) / box.width));
           draw();
         };
+        let activePointer;
+        let pendingPreview;
+        let previewTimer;
+        let previewBusy = false;
+        let lastPreviewAt = -Infinity;
+        let flushPreview = false;
+        const previewInterval = 40;
+        const lockWheel = (message = 'Room Studio is controlling this light. Stop its active effect to use this color wheel.') => {
+          roomFixtureIds.add(light.id);
+          clearTimeout(previewTimer);
+          previewTimer = undefined;
+          pendingPreview = undefined;
+          flushPreview = false;
+          wheel.inert = true;
+          wheel.setAttribute('aria-disabled', 'true');
+          wheel.title = message;
+          roomLock.textContent = message;
+          roomLock.hidden = false;
+          wheel.classList.add('lifx-wheel-room-locked');
+        };
+        if (roomFixtureIds.has(light.id)) lockWheel();
+        const sendPreview = async () => {
+          clearTimeout(previewTimer);
+          previewTimer = undefined;
+          if (previewBusy || !pendingPreview || wheel.inert) return;
+          const update = pendingPreview;
+          pendingPreview = undefined;
+          previewBusy = true;
+          flushPreview = false;
+          lastPreviewAt = performance.now();
+          try {
+            const result = await api.previewLifxColor(update);
+            if (result?.blocked) lockWheel(result.message);
+            else if (result === false) status.textContent = (light.label || 'LIFX light') + ' is off. Turn it on before changing its color.';
+          } catch (error) { status.textContent = errorText(error); }
+          finally {
+            previewBusy = false;
+            if (pendingPreview && !wheel.inert) {
+              const delay = flushPreview ? 0 : Math.max(0, previewInterval - (performance.now() - lastPreviewAt));
+              previewTimer = setTimeout(() => void sendPreview(), delay);
+            }
+          }
+        };
+        const queuePreview = (flush = false) => {
+          if (wheel.inert || !api?.previewLifxColor) return;
+          pendingPreview = { id: light.id, color: { hue, saturation, kelvin: +temperature.value } };
+          if (flush) {
+            clearTimeout(previewTimer);
+            previewTimer = undefined;
+            flushPreview = true;
+            void sendPreview();
+          } else if (previewTimer === undefined && !previewBusy) {
+            const delay = Math.max(0, previewInterval - (performance.now() - lastPreviewAt));
+            previewTimer = setTimeout(() => void sendPreview(), delay);
+          }
+        };
         const setColor = (control) => change(control, { color: { hue, saturation, kelvin: +temperature.value } });
         wheel.addEventListener('pointerdown', (event) => {
           if (event.button !== 0 || wheel.inert) return;
+          event.preventDefault();
+          activePointer = event.pointerId;
           wheel.setPointerCapture(event.pointerId);
           position(event);
+          queuePreview();
         });
         wheel.addEventListener('pointermove', (event) => {
-          if (wheel.hasPointerCapture(event.pointerId)) position(event);
-        });
-        wheel.addEventListener('pointerup', (event) => {
-          if (!wheel.hasPointerCapture(event.pointerId)) return;
+          if (activePointer !== event.pointerId) return;
           position(event);
-          wheel.releasePointerCapture(event.pointerId);
-          void setColor(wheel);
+          queuePreview();
         });
+        const finishPreview = (event, updatePosition) => {
+          if (activePointer !== event.pointerId) return;
+          if (updatePosition) {
+            position(event);
+            queuePreview();
+          }
+          activePointer = undefined;
+          if (wheel.hasPointerCapture(event.pointerId)) wheel.releasePointerCapture(event.pointerId);
+          queuePreview(true);
+        };
+        wheel.addEventListener('pointerup', (event) => finishPreview(event, true));
+        wheel.addEventListener('pointercancel', (event) => finishPreview(event, false));
+        wheel.addEventListener('lostpointercapture', (event) => finishPreview(event, false));
         wheel.addEventListener('keydown', (event) => {
           const direction = {ArrowLeft:-1, ArrowRight:1, ArrowDown:-1, ArrowUp:1}[event.key];
           if (!direction || wheel.inert) return;
@@ -451,7 +542,11 @@ window.AfterglowLocalWidgets = (() => {
       root.append(layoutControls, status, list);
       status.textContent = 'Looking for lights on your local network…';
       const load = start(type, (result) => {
-        if (list.contains(document.activeElement) && document.activeElement.type === 'range') return;
+        roomFixtureIds = new Set(Array.isArray(result.roomFixtureIds) ? result.roomFixtureIds : []);
+        if (list.contains(document.activeElement) && document.activeElement.type === 'range') {
+          updateWheelLocks();
+          return;
+        }
         currentLights = result.lights || [];
         if (!draggedLight) drawLights();
       }, 20000);
@@ -780,6 +875,15 @@ window.AfterglowLocalWidgets = (() => {
 
     const load = start(type, (data) => {
       info.replaceChildren();
+      if (type === 'jellyfin') {
+        info.append(line('Movies', numeric(data.movies)), line('Series', numeric(data.series)),
+          line('Episodes', numeric(data.episodes)), node('strong', '', 'Active streams'));
+        for (const stream of data.streams) {
+          info.append(line(stream.title, [stream.paused ? 'Paused' : 'Playing', stream.device].filter(Boolean).join(' · ')));
+        }
+        if (!data.streams.length) info.append(node('p', 'local-summary', 'Nothing is playing.'));
+        return;
+      }
       if (type === 'immich') {
         info.append(line('Photos', numeric(data.photos)), line('Videos', numeric(data.videos)),
           line('Storage', Number.isFinite(data.usageBytes) ? (data.usageBytes / 1e9).toFixed(2) + ' GB' : '—'));
@@ -791,11 +895,23 @@ window.AfterglowLocalWidgets = (() => {
           line('Domains on blocklist', numeric(data.domains)));
         return;
       }
-      const list = (title, items) => {
+      const list = (title, items, artwork = true) => {
         const section = node('section', 'service-list');
         section.append(node('strong', '', title));
         for (const item of (items || []).slice(0, 8)) {
           const row = line(item.title, [item.status, item.percent == null ? '' : Math.round(item.percent) + '%'].filter(Boolean).join(' · '));
+          if (artwork) {
+            const cover = item.artwork ? node('img', 'service-artwork') : node('span', 'service-artwork service-artwork-fallback', services[type]?.[1] || '▣');
+            cover.setAttribute('aria-hidden', 'true');
+            if (item.artwork) {
+              cover.src = item.artwork;
+              cover.alt = '';
+              cover.loading = 'lazy';
+              cover.decoding = 'async';
+            }
+            row.prepend(cover);
+            row.classList.add('service-media-readout');
+          }
           if (item.date && Number.isFinite(Date.parse(item.date))) {
             const date = node('time', 'local-summary', new Date(item.date).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
             date.dateTime = item.date;
@@ -808,7 +924,7 @@ window.AfterglowLocalWidgets = (() => {
       };
       list('Queue' + (data.queued == null ? '' : ' · ' + numeric(data.queued)), data.queue);
       list('Recent downloads', data.recent);
-      if (data.health?.length) list('Health', data.health.map(({ message, severity }) => ({ title: message, status: severity })));
+      if (data.health?.length) list('Health', data.health.map(({ message, severity }) => ({ title: message, status: severity })), false);
     }, 12000);
   }
 

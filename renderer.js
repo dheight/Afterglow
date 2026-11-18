@@ -23,18 +23,28 @@ const registry = {
 };
 const boardman = { name: 'Boardman, OR', latitude: 45.8399, longitude: -119.7006 };
 const cards = new Map();
+const poppedWidgets = new Map();
+let overlayVisible = !api?.onOverlayVisibility && !document.hidden;
 const uid = () => crypto.randomUUID();
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 const titleHeight = 40;
 const revealDelay = 2000;
+const widgetGridSize = 16;
+const minWidgetWidth = 112;
+const minWidgetHeight = 72;
+const regionGap = 220;
+const minRegionWidth = 960;
+const minRegionHeight = 640;
 const refreshInterval = 5 * 60 * 1000;
 let gesture;
 let layer = 10;
 let layoutAction = 'add';
+let layoutToRename;
 let shortcut = 'Shift+Tab';
 let backdropKey = '';
 let pointerPosition;
 let cameraSaveTimer;
+let canvasFocus = 'layout';
 let roomContent;
 let roomParking;
 const camera = window.createAfterglowCanvas(workspace, scene, $('canvas-reset'), () => {
@@ -57,16 +67,17 @@ function createWidget(type, index) {
 }
 
 function defaultState() {
-  const initial = { id: 'default', name: 'Main', widgets: ['weather', 'clock', 'notes'].map(createWidget) };
+  const initial = { id: 'default', name: 'Main', region: { x: 0, y: 0 }, widgets: ['weather', 'clock', 'notes'].map(createWidget) };
   initial.widgets[1].x = 342;
   initial.widgets[1].y = 24;
   initial.widgets[2].x = 342;
   initial.widgets[2].y = 207;
+  refreshRegionBounds(initial);
   return {
-    layouts: [initial], active: initial.id, theme: 'spectrum',
+    layouts: [initial], active: initial.id, canvasView: { x: 0, y: 0, scale: 1 }, theme: 'spectrum',
     lifxRoom: { id: uid(), type: 'lifx-room', extra: {} },
     background: { type: 'theme', color: '#111825', opacity: 72, media: null },
-    widgetAppearance: { padding: 6, glow: 15, material: 'tinted', motion: 'full' },
+    widgetAppearance: { padding: 6, glow: 15, material: 'tinted', motion: 'full', effectsEnabled: true, snapToGrid: true },
   };
 }
 
@@ -76,6 +87,97 @@ function savedView(view) {
     y: Number.isFinite(view?.y) ? view.y : 0,
     scale: Number.isFinite(view?.scale) ? clamp(view.scale, .015625, 64) : 1,
   };
+}
+
+function layoutLocalBounds(entry) {
+  const widgets = entry?.widgets ?? [];
+  const left = Math.min(0, ...widgets.map((widget) => Number.isFinite(widget.x) ? widget.x : 0)) - 32;
+  const top = Math.min(0, ...widgets.map((widget) => Number.isFinite(widget.y) ? widget.y : 0)) - 42;
+  const right = Math.max(minRegionWidth, ...widgets.map((widget) => (Number.isFinite(widget.x) ? widget.x : 0) +
+    Math.max(minWidgetWidth, Number.isFinite(widget.width) ? widget.width : minWidgetWidth) + 32));
+  const bottom = Math.max(minRegionHeight, ...widgets.map((widget) => (Number.isFinite(widget.y) ? widget.y : 0) +
+    Math.max(minWidgetHeight, Number.isFinite(widget.height) ? widget.height : minWidgetHeight) + 32));
+  return { left, top, right, bottom, width: right - left, height: bottom - top };
+}
+
+function regionBounds(entry) {
+  if (!entry) return undefined;
+  const origin = entry.region ?? { x: 0, y: 0 };
+  const saved = origin.bounds;
+  const local = saved && Number.isFinite(saved.left) && Number.isFinite(saved.top) && Number.isFinite(saved.right) && Number.isFinite(saved.bottom)
+    ? { ...saved, width: saved.right - saved.left, height: saved.bottom - saved.top } : layoutLocalBounds(entry);
+  return { x: origin.x + local.left, y: origin.y + local.top, width: local.width, height: local.height,
+    right: origin.x + local.right, bottom: origin.y + local.bottom };
+}
+
+function refreshRegionBounds(entry) {
+  if (!entry) return;
+  entry.region ??= { x: 0, y: 0 };
+  const { left, top, right, bottom } = layoutLocalBounds(entry);
+  entry.region.bounds = { left, top, right, bottom };
+}
+
+function assignLayoutRegions(layouts, activeId) {
+  const ordered = [layouts.find((entry) => entry.id === activeId), ...layouts.filter((entry) => entry.id !== activeId)].filter(Boolean);
+  const missing = ordered.filter((entry) => !entry.region);
+  if (!missing.length) {
+    for (const entry of ordered) if (!entry.region.bounds) refreshRegionBounds(entry);
+    return;
+  }
+  if (missing.length === ordered.length) {
+    const width = Math.max(...ordered.map((entry) => layoutLocalBounds(entry).width));
+    const height = Math.max(...ordered.map((entry) => layoutLocalBounds(entry).height));
+    ordered.forEach((entry, index) => {
+      if (index === 0) entry.region = { x: 0, y: 0 };
+      else {
+        const column = index % 2;
+        const row = Math.floor(index / 2);
+        const bounds = layoutLocalBounds(entry);
+        entry.region = { x: column * (width + regionGap) - bounds.left,
+          y: row * (height + regionGap) - bounds.top };
+      }
+      refreshRegionBounds(entry);
+    });
+    return;
+  }
+  let right = Math.max(0, ...ordered.filter((entry) => entry.region).map((entry) => regionBounds(entry).right));
+  for (const entry of missing) {
+    const local = layoutLocalBounds(entry);
+    entry.region = { x: right + regionGap - local.left, y: -local.top };
+    refreshRegionBounds(entry);
+    right = regionBounds(entry).right;
+  }
+}
+
+function layoutsBounds(entries = state.layouts) {
+  const bounds = entries.map(regionBounds).filter(Boolean);
+  if (!bounds.length) return undefined;
+  const left = Math.min(...bounds.map((value) => value.x));
+  const top = Math.min(...bounds.map((value) => value.y));
+  const right = Math.max(...bounds.map((value) => value.right));
+  const bottom = Math.max(...bounds.map((value) => value.bottom));
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+function layoutAtWorldPoint(point) {
+  if (!point) return undefined;
+  return [...state.layouts].reverse().find((entry) => {
+    const bounds = regionBounds(entry);
+    return bounds && point.x >= bounds.x && point.x <= bounds.right && point.y >= bounds.y && point.y <= bounds.bottom;
+  });
+}
+
+function worldGeometry(widget, current = layout()) {
+  const origin = current?.region ?? { x: 0, y: 0 };
+  return { x: origin.x + widget.x, y: origin.y + widget.y,
+    width: Math.max(minWidgetWidth, widget.width),
+    height: widget.minimized ? titleHeight : Math.max(minWidgetHeight, widget.height) };
+}
+
+function setWidgetWorldPosition(widget, worldX, worldY, current = layout()) {
+  const origin = current?.region ?? { x: 0, y: 0 };
+  widget.x = worldX - origin.x;
+  widget.y = worldY - origin.y;
 }
 
 function savedClosedWidgets(layout) {
@@ -99,18 +201,24 @@ function load() {
         name: layout.name,
         groups: layout.groups,
         view: savedView(layout.view),
+        region: layout.region && Number.isFinite(layout.region.x) && Number.isFinite(layout.region.y)
+          ? { x: layout.region.x, y: layout.region.y,
+            bounds: layout.region.bounds && ['left','top','right','bottom'].every((key) => Number.isFinite(layout.region.bounds[key]))
+              ? { ...layout.region.bounds } : undefined } : undefined,
         closedWidgets: savedClosedWidgets(layout),
         widgets: layout.widgets.filter((widget) => Object.hasOwn(registry, widget.type) && typeof widget.id === 'string')
           .map((widget) => ({ ...createWidget(widget.type, 0), ...widget })),
       }));
     if (layouts.length === 0) return defaults;
     const active = layouts.find((layout) => layout.id === saved.active) || layouts[0];
+    assignLayoutRegions(layouts, active.id);
     const rooms = [active, ...layouts.filter((layout) => layout !== active)].flatMap((layout) =>
       [...layout.widgets.filter((widget) => widget.type === 'lifx-room'), layout.closedWidgets['lifx-room']]);
     const room = saved.lifxRoom ?? rooms.find((widget) => widget?.extra) ?? rooms.find(Boolean);
     return {
       layouts,
       active: active.id,
+      canvasView: saved.canvasView ? savedView(saved.canvasView) : savedView(active.view),
       lifxRoom: {
         id: typeof room?.id === 'string' ? room.id : defaults.lifxRoom.id,
         type: 'lifx-room',
@@ -118,7 +226,9 @@ function load() {
       },
       theme: Object.hasOwn(themes, saved.theme) ? saved.theme : 'nord',
       background: { ...defaults.background, ...saved.background },
-      widgetAppearance: { ...defaults.widgetAppearance, ...saved.widgetAppearance },
+      widgetAppearance: { ...defaults.widgetAppearance, ...saved.widgetAppearance,
+        effectsEnabled: saved.widgetAppearance?.effectsEnabled ?? (saved.widgetAppearance?.motion !== 'off'),
+        motion: saved.widgetAppearance?.motion === 'soft' ? 'soft' : 'full' },
     };
   } catch {
     return defaults;
@@ -138,12 +248,32 @@ function save() {
 function persistCamera() {
   const current = layout();
   if (!current) return;
-  current.view = camera.getView();
+  state.canvasView = camera.getView();
+  current.view = state.canvasView;
   clearTimeout(cameraSaveTimer);
   cameraSaveTimer = setTimeout(save, 180);
 }
 
-camera.setView(layout().view, false);
+camera.setView(state.canvasView ?? layout().view, false);
+scene.dataset.focus = canvasFocus;
+
+function fitLayoutContents() {
+  canvasFocus = 'layout';
+  scene.dataset.focus = canvasFocus;
+  const cards = visibleWidgets(layout()).map(geometry);
+  const origin = layout().region ?? { x: 0, y: 0 };
+  const left = cards.length ? Math.min(...cards.map(card => card.x)) : origin.x;
+  const top = cards.length ? Math.min(...cards.map(card => card.y)) : origin.y;
+  const right = cards.length ? Math.max(...cards.map(card => card.x + card.width)) : left + 1;
+  const bottom = cards.length ? Math.max(...cards.map(card => card.y + card.height)) : top + 1;
+  camera.fitBounds({ x: left, y: top, width: right - left, height: bottom - top }, 1);
+}
+
+function fitAllLayouts() {
+  canvasFocus = 'overview';
+  scene.dataset.focus = canvasFocus;
+  camera.fitBounds(layoutsBounds());
+}
 
 function report(message) { $('status').textContent = message; }
 
@@ -157,7 +287,7 @@ function layout() { return state.layouts.find((entry) => entry.id === state.acti
 workspace.addEventListener('afterglow-canvas-shortcut', (event) => {
   const { action, widgetId } = event.detail || {};
   if (action === 'reset-canvas') {
-    camera.resetView();
+    fitLayoutContents();
     return;
   }
   if (action === 'reset-widget') {
@@ -171,21 +301,23 @@ workspace.addEventListener('afterglow-canvas-shortcut', (event) => {
   }
   if (action === 'fit-widget') {
     const widget = layout().widgets.find((entry) => entry.id === widgetId);
-    if (widget) camera.fitBounds(geometry(widget));
+    if (widget) {
+      canvasFocus = 'widget';
+      scene.dataset.focus = canvasFocus;
+      camera.fitBounds(geometry(widget));
+    }
     return;
   }
   if (action === 'fit-layout') {
-    const widgets = visibleWidgets(layout()).map(geometry);
-    if (!widgets.length) return;
-    const left = Math.min(...widgets.map(({ x }) => x));
-    const top = Math.min(...widgets.map(({ y }) => y));
-    const right = Math.max(...widgets.map(({ x, width }) => x + width));
-    const bottom = Math.max(...widgets.map(({ y, height }) => y + height));
-    camera.fitBounds({ x: left, y: top, width: right - left, height: bottom - top });
+    if (canvasFocus === 'layout') fitAllLayouts();
+    else fitLayoutContents();
   }
 });
 
+$('canvas-fit-all')?.addEventListener('click', fitAllLayouts);
+
 function triggerEffect(type, event, previousTheme, card) {
+  if (!overlayVisible || !state.widgetAppearance.effectsEnabled) return;
   effects?.trigger?.(state.theme, type, {
     x: event?.clientX, y: event?.clientY, previousTheme, frame: card?.getBoundingClientRect(),
     backdrop: $('backdrop'), workspace, intensity: state.widgetAppearance.motion,
@@ -217,42 +349,54 @@ function drawLayouts() {
     tab.setAttribute('aria-controls', 'workspace');
     tab.setAttribute('aria-selected', String(entry.id === state.active));
     tab.addEventListener('click', () => activateLayout(entry.id));
+    tab.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      openLayoutDialog('rename', entry);
+    });
+    tab.addEventListener('keydown', (event) => {
+      if (event.key !== 'F2') return;
+      event.preventDefault();
+      openLayoutDialog('rename', entry);
+    });
     tabs.append(tab);
   }
   $('layout-remove').disabled = state.layouts.length === 1;
   const activeTab = tabs.querySelector('[aria-selected=true]');
   activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  drawRegions();
 }
 
 function activateLayout(id) {
-  if (id === state.active) return;
+  if (id === state.active) {
+    fitLayoutContents();
+    return;
+  }
   finishGesture();
   const from = new Map();
   for (const card of cards.values()) {
-    if (!card.hidden && !card.inert) from.set(card.dataset.widgetType, card.getBoundingClientRect());
+    if (card.ownerDocument === document && !card.hidden && !card.inert) from.set(card.dataset.widgetType, card.getBoundingClientRect());
   }
-  const previousLayout = layout();
-  if (previousLayout) previousLayout.view = camera.getView();
   state.active = id;
-  camera.setView(layout().view, false);
+  fitLayoutContents();
   save();
   drawLayouts();
   drawWidgets(from);
   report(`${layout().name} layout`);
 }
 
-function openLayoutDialog(action) {
+function openLayoutDialog(action, entry) {
   layoutAction = action;
-  const adding = action === 'add';
-  $('layout-dialog-title').textContent = adding ? 'New layout' : 'Delete layout';
-  $('layout-name-field').hidden = !adding;
-  $('layout-name').required = adding;
-  $('layout-name').value = '';
-  $('layout-confirm-text').hidden = adding;
+  layoutToRename = entry;
+  const naming = action !== 'remove';
+  $('layout-dialog-title').textContent = {add:'New layout', rename:'Rename layout', remove:'Delete layout'}[action];
+  $('layout-name-field').hidden = !naming;
+  $('layout-name').required = naming;
+  $('layout-name').value = layoutToRename?.name || '';
+  $('layout-confirm-text').hidden = naming;
   $('layout-confirm-text').textContent = `Delete “${layout().name}” and its widget settings?`;
-  $('layout-submit').textContent = adding ? 'Create layout' : 'Delete layout';
+  $('layout-submit').textContent = {add:'Create layout', rename:'Save name', remove:'Delete layout'}[action];
   $('layout-dialog').showModal();
-  if (adding) $('layout-name').focus();
+  if (naming) $('layout-name').select();
 }
 
 function submitLayout(event) {
@@ -261,11 +405,22 @@ function submitLayout(event) {
     const name = $('layout-name').value.trim();
     if (!name) return;
     const entry = { id: uid(), name, widgets: [] };
+    const world = layoutsBounds();
+    const local = layoutLocalBounds(entry);
+    entry.region = { x: (world?.x ?? 0) + (world?.width ?? 0) + regionGap - local.left, y: -local.top };
+    refreshRegionBounds(entry);
     state.layouts.push(entry);
     activateLayout(entry.id);
+  } else if (layoutAction === 'rename') {
+    const name = $('layout-name').value.trim();
+    if (!name) return;
+    layoutToRename.name = name;
+    save();
+    drawLayouts();
   } else if (state.layouts.length > 1) {
     const index = state.layouts.findIndex((entry) => entry.id === state.active);
-    state.layouts.splice(index, 1);
+    const [removed] = state.layouts.splice(index, 1);
+    for (const widget of removed.widgets) poppedWidgets.get(widget.id)?.popup.close();
     activateLayout(state.layouts[Math.max(0, index - 1)].id);
   }
   $('layout-dialog').close();
@@ -331,9 +486,11 @@ function addWidget(type, event) {
       y + widget.height + gap <= card.y || y >= card.y + card.height + gap);
   const y = ys.find((top) => xs.some((x) => fits(x, top)));
   const stagger = (widgets.length % 7) * 12 / camera.scale;
-  widget.x = y === undefined ? left.x + stagger : xs.find((x) => fits(x, y));
-  widget.y = y ?? left.y + stagger;
+  const origin = layout().region ?? { x: 0, y: 0 };
+  widget.x = (y === undefined ? left.x + stagger : xs.find((x) => fits(x, y))) - origin.x;
+  widget.y = (y ?? left.y + stagger) - origin.y;
   widgets.push(widget);
+  refreshRegionBounds(layout());
   if (layout().closedWidgets) delete layout().closedWidgets[type];
   save();
   toggleMenu(false);
@@ -343,11 +500,7 @@ function addWidget(type, event) {
 }
 
 function geometry(widget) {
-  return {
-    x: widget.x, y: widget.y,
-    width: Math.max(172, widget.width),
-    height: widget.minimized ? titleHeight : Math.max(116, widget.height),
-  };
+  return worldGeometry(widget);
 }
 
 function applyGeometry(card, widget) {
@@ -402,7 +555,7 @@ function updateTitleHover(point) {
   for (const widget of layout().widgets) {
     const card = cards.get(widget.id);
     if (!widget.titleHidden || widget.minimized || !card || card.inert) continue;
-    const interacting = pressedPointers.size > 0 || now - lastInteraction < 400 ||
+    const interacting = pressedPointers.size > 0 ||
       Boolean(document.querySelector('dialog[open]')) || !$('widget-menu').hidden;
     if (interacting) {
       if (!pressedPointers.size || !card.querySelector('.widget-titlebar').contains(document.activeElement)) clearPeek(card);
@@ -430,7 +583,7 @@ function updateTitleHover(point) {
       continue;
     }
     if (card.revealBlocked) continue;
-    card.titleEnteredAt ??= now;
+    card.titleEnteredAt = Math.max(card.titleEnteredAt ?? now, lastInteraction);
     const elapsed = now - card.titleEnteredAt;
     if (elapsed >= revealDelay) showTitlePeek(card);
   }
@@ -489,14 +642,67 @@ $('widget-copy-form').addEventListener('submit', (event) => {
   copy.id = uid();
   delete copy.groupId;
   target.widgets.push(copy);
+  refreshRegionBounds(target);
+  drawRegions();
   save();
   $('widget-copy-dialog').close();
   report(registry[copy.type].title + ' copied to ' + target.name);
 });
 $('widget-copy-cancel').addEventListener('click', () => $('widget-copy-dialog').close());
 
+function applyPopoutAppearance(body) {
+  body.dataset.theme = state.theme;
+  body.dataset.material = state.widgetAppearance.material;
+  body.style.setProperty('--widget-padding', `${state.widgetAppearance.padding}px`);
+}
+
+async function popOutWidget(card, widget, control) {
+  if (!api?.prepareWidgetPopout || poppedWidgets.has(widget.id)) return;
+  control.disabled = true;
+  let popup;
+  try {
+    const title = registry[widget.type].title;
+    const name = await api.prepareWidgetPopout({ title, width: widget.width, height: widget.height });
+    if (!card.isConnected || card.inert || poppedWidgets.has(widget.id)) return;
+    popup = window.open('about:blank', name, 'popup');
+    if (!popup?.document?.body) throw new Error('Could not open the widget window.');
+    const child = popup.document;
+    child.title = title;
+    for (const stylesheet of document.querySelectorAll('link[rel="stylesheet"]')) {
+      const link = child.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = stylesheet.href;
+      child.head.append(link);
+    }
+    child.body.classList.add('widget-popout');
+    applyPopoutAppearance(child.body);
+    clearPeek(card);
+    card.getAnimations().forEach((animation) => animation.cancel());
+    card.classList.remove('entering', 'leaving', 'minimized', 'pointer-hover');
+    poppedWidgets.set(widget.id, { widget, popup, name, visible: true });
+    child.body.append(card);
+    const restore = () => {
+      if (poppedWidgets.get(widget.id)?.popup !== popup) return;
+      clearInterval(checkClosed);
+      poppedWidgets.delete(widget.id);
+      if (state.layouts.some((entry) => entry.widgets.includes(widget))) scene.append(card);
+      else { card.remove(); cards.delete(widget.id); }
+      drawWidgets();
+    };
+    const checkClosed = setInterval(() => { if (popup.closed) restore(); }, 300);
+    popup.addEventListener('pagehide', restore, { once: true });
+    drawWidgets();
+  } catch (reason) {
+    popup?.close();
+    report(friendlyError(reason, 'Could not open the widget window.'));
+  } finally {
+    control.disabled = false;
+  }
+}
+
 function widgetAction(action, card, widget, event) {
   if (action === 'copy-layout') return openWidgetCopy(widget);
+  if (action === 'pop-out') return void popOutWidget(card, widget, event.currentTarget);
   if (action === 'hide-title') {
     widget.titleHidden = !widget.titleHidden;
     clearPeek(card);
@@ -512,6 +718,7 @@ function widgetAction(action, card, widget, event) {
     layout().closedWidgets ??= {};
     layout().closedWidgets[widget.type] = structuredClone(widget);
     layout().widgets = layout().widgets.filter((entry) => entry.id !== widget.id);
+    refreshRegionBounds(layout());
     drawWidgets();
     triggerEffect('close', event);
     report(`${registry[widget.type].title} closed`);
@@ -538,11 +745,15 @@ function createCard(widget) {
   icon.setAttribute('aria-hidden', 'true');
   title.append(icon, node('span', '', definition.title));
   const controls = node('div', 'widget-controls');
-  for (const [action, symbol] of [['reset-zoom', '100%'], ['hide-title', '◌'], ['lock', '🔓︎'], ['minimize', '−'], ['copy-layout', '⧉'], ['close', '×']]) {
+  for (const [action, symbol] of [['reset-zoom', '100%'], ['hide-title', '◌'], ['lock', '🔓︎'], ['minimize', '−'], ['copy-layout', '⧉'], ['pop-out', '↗'], ['close', '×']]) {
     const control = button(symbol, 'icon-button');
     control.dataset.widgetAction = action;
     if (action === 'close') labelButton(control, 'Close widget');
     if (action === 'copy-layout') labelButton(control, 'Copy widget to another layout');
+    if (action === 'pop-out') {
+      labelButton(control, 'Pop out widget');
+      control.hidden = !api?.prepareWidgetPopout;
+    }
     control.addEventListener('click', (event) => widgetAction(action, card, widget, event));
     controls.append(control);
   }
@@ -598,14 +809,94 @@ function bringForward(card) {
   card.style.zIndex = String(++layer);
 }
 
+function roomStudioPoppedOut() {
+  return [...poppedWidgets.values()].some(({ widget }) => widget.type === 'lifx-room');
+}
+
+function widgetPoppedOut(widget) {
+  return widget && (poppedWidgets.has(widget.id) || (widget.type === 'lifx-room' && roomStudioPoppedOut()));
+}
+
 function visibleWidgets(current = layout()) {
-  return current.widgets.filter((widget) => !groups || groups.active(current, widget) === widget);
+  return current.widgets.filter((widget) => {
+    if (widgetPoppedOut(widget)) return false;
+    if (!groups || !widget.groupId) return true;
+    const active = groups.active(current, widget);
+    return (widgetPoppedOut(active) ? groups.items(current, widget).find((member) => !widgetPoppedOut(member)) : active) === widget;
+  });
+}
+
+function drawRegions() {
+  scene.querySelectorAll('.layout-region').forEach((region) => region.remove());
+  const fragment = document.createDocumentFragment();
+  for (const entry of state.layouts) {
+    const bounds = regionBounds(entry);
+    const frame = node('section', `layout-region${entry.id === state.active ? ' active' : ''}`);
+    frame.dataset.layoutId = entry.id;
+    Object.assign(frame.style, { left: `${bounds.x}px`, top: `${bounds.y}px`, width: `${bounds.width}px`, height: `${bounds.height}px` });
+    const header = node('div', 'layout-region-header', entry.name);
+    header.setAttribute('role', 'button');
+    header.tabIndex = 0;
+    header.setAttribute('aria-label', `Layout ${entry.name}. Drag to move this layout; click to open it.`);
+    header.addEventListener('pointerdown', (event) => startRegionGesture(event, entry, frame));
+    header.addEventListener('lostpointercapture', finishGesture);
+    header.addEventListener('click', () => {
+      if (performance.now() < (header.suppressClickUntil ?? 0)) return;
+      activateLayout(entry.id);
+    });
+    header.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        activateLayout(entry.id);
+      }
+    });
+    frame.append(header);
+    if (entry.id !== state.active) {
+      for (const widget of visibleWidgets(entry)) {
+        if (widgetPoppedOut(widget)) continue;
+        const item = node('div', 'layout-widget-preview');
+        const world = worldGeometry(widget, entry);
+        Object.assign(item.style, {
+          left: `${world.x - bounds.x}px`, top: `${world.y - bounds.y}px`,
+          width: `${world.width}px`, height: `${world.height}px`,
+        });
+        item.dataset.widgetId = widget.id;
+        item.append(node('span', '', registry[widget.type]?.icon || '◈'), node('span', '', registry[widget.type]?.title || widget.type));
+        item.title = `${registry[widget.type]?.title || widget.type} · drag to move between layouts`;
+        item.addEventListener('pointerdown', (event) => startPreviewGesture(event, entry, widget, item));
+        item.addEventListener('lostpointercapture', finishGesture);
+        frame.append(item);
+      }
+    }
+    fragment.append(frame);
+  }
+  scene.prepend(fragment);
+}
+
+function startRegionGesture(event, entry, frame) {
+  if (event.button !== 0 || event.buttons !== 1 || camera.panning || gesture) return;
+  event.stopPropagation();
+  gesture = { mode: 'region', layout: entry, frame, handle: event.currentTarget, pointer: event.pointerId,
+    startX: event.clientX, startY: event.clientY, originalRegion: { ...entry.region }, changed: false };
+  gesture.handle.setPointerCapture(event.pointerId);
+}
+
+function startPreviewGesture(event, entry, widget, preview) {
+  if (event.button !== 0 || event.buttons !== 1 || camera.panning || gesture || widget.locked) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const point = camera.toWorld(event.clientX, event.clientY);
+  const original = worldGeometry(widget, entry);
+  gesture = { mode: 'preview', sourceLayout: entry, widget, handle: preview, pointer: event.pointerId,
+    startX: event.clientX, startY: event.clientY, pointerOffset: { x: point.x - original.x, y: point.y - original.y },
+    original, changed: false };
+  preview.setPointerCapture(event.pointerId);
 }
 
 function drawGroupTabs(card, widget, current) {
   const title = card.querySelector('.title');
   const tabs = card.querySelector('.widget-tabs');
-  const members = groups?.items(current, widget) ?? [widget];
+  const members = (groups?.items(current, widget) ?? [widget]).filter((member) => !widgetPoppedOut(member));
   title.hidden = members.length > 1;
   card.querySelector('.group-grip').hidden = members.length < 2;
   tabs.hidden = members.length < 2;
@@ -650,11 +941,12 @@ function animateFrom(card, previous) {
 
 function drawWidgets(previousPositions = new Map()) {
   const current = layout();
+  drawRegions();
   const requested = new Set(current.widgets.map((widget) => widget.id));
   const visible = new Set(visibleWidgets(current).map((widget) => widget.id));
   const continuing = new Set(current.widgets.filter((widget) => visible.has(widget.id) && previousPositions.has(widget.type)).map((widget) => widget.type));
   for (const [id, card] of cards) {
-    if (requested.has(id)) continue;
+    if (requested.has(id) || poppedWidgets.has(id)) continue;
     clearPeek(card);
     card.inert = true;
     if (card.hidden || continuing.has(card.dataset.widgetType)) {
@@ -670,6 +962,7 @@ function drawWidgets(previousPositions = new Map()) {
     }, 230);
   }
   for (const widget of current.widgets) {
+    if (poppedWidgets.has(widget.id)) continue;
     let card = cards.get(widget.id);
     const shown = visible.has(widget.id);
     const prior = shown ? previousPositions.get(widget.type) : undefined;
@@ -696,7 +989,7 @@ function drawWidgets(previousPositions = new Map()) {
     }
   }
   const room = current.widgets.find((widget) => widget.type === 'lifx-room' && visible.has(widget.id));
-  mountRoomStudio(room && cards.get(room.id).querySelector('.widget-content'));
+  if (!roomStudioPoppedOut()) mountRoomStudio(room && cards.get(room.id).querySelector('.widget-content'));
   refreshVisibleFeeds();
   $('empty').hidden = requested.size > 0;
   if (!$('widget-menu').hidden) drawWidgetMenu();
@@ -756,8 +1049,70 @@ function copyGroupGeometry(widget, dimensions = widget) {
   for (const member of groups.items(layout(), widget)) Object.assign(member, { x, y, width, height });
 }
 
-function moveGesture(event) {
+function positionRegionFrame(frame, entry) {
+  const bounds = regionBounds(entry);
+  Object.assign(frame.style, { left: `${bounds.x}px`, top: `${bounds.y}px`, width: `${bounds.width}px`, height: `${bounds.height}px` });
+  if (entry.id === state.active) {
+    for (const widget of entry.widgets) {
+      const card = cards.get(widget.id);
+      if (card) applyGeometry(card, widget);
+    }
+  }
+}
+
+function transferWidget(source, destination, widget, worldX, worldY) {
+  const moving = groups?.items(source, widget) ?? [widget];
+  if (moving.some((member) => destination.widgets.some((existing) => existing.type === member.type))) return false;
+  const groupId = widget.groupId;
+  const groupState = groupId ? source.groups?.[groupId] : undefined;
+  source.widgets = source.widgets.filter((member) => !moving.includes(member));
+  destination.widgets.push(...moving);
+  if (groupId && groupState) {
+    destination.groups ??= {};
+    destination.groups[groupId] = groupState;
+    if (source.groups) delete source.groups[groupId];
+  }
+  for (const member of moving) setWidgetWorldPosition(member, worldX, worldY, destination);
+  return true;
+}
+
+function snapWidgetCoordinate(value, event) {
+  return state.widgetAppearance.snapToGrid && !event.shiftKey ? Math.round(value / widgetGridSize) * widgetGridSize : value;
+}
+
+function moveGesture(event, dropping = false) {
   if (!gesture || event.pointerId !== gesture.pointer) return;
+  if (gesture.mode === 'region') {
+    const current = gesture;
+    const dx = (event.clientX - current.startX) / camera.scale;
+    const dy = (event.clientY - current.startY) / camera.scale;
+    if (Math.hypot(dx, dy) * camera.scale < 3 && !current.changed) return;
+    current.changed = true;
+    current.layout.region.x = current.originalRegion.x + dx;
+    current.layout.region.y = current.originalRegion.y + dy;
+    current.handle.suppressClickUntil = performance.now() + 500;
+    positionRegionFrame(current.frame, current.layout);
+    return;
+  }
+  if (gesture.mode === 'preview') {
+    const current = gesture;
+    if (Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 5 && !current.changed) return;
+    current.changed = true;
+    if (!current.ghost) {
+      current.ghost = node('div', 'layout-widget-ghost', registry[current.widget.type]?.title || current.widget.type);
+      scene.append(current.ghost);
+    }
+    const point = camera.toWorld(event.clientX, event.clientY);
+    current.worldPosition = { x: point.x - current.pointerOffset.x, y: point.y - current.pointerOffset.y };
+    current.ghost.style.left = `${current.worldPosition.x}px`;
+    current.ghost.style.top = `${current.worldPosition.y}px`;
+    const destination = layoutAtWorldPoint(point);
+    scene.querySelectorAll('.layout-region.drop-target').forEach((region) => region.classList.remove('drop-target'));
+    if (destination && destination.id !== current.sourceLayout.id) {
+      scene.querySelector(`.layout-region[data-layout-id="${CSS.escape(destination.id)}"]`)?.classList.add('drop-target');
+    }
+    return;
+  }
   const { card, widget, mode, original } = gesture;
   const dx = (event.clientX - gesture.startX) / camera.scale;
   const dy = (event.clientY - gesture.startY) / camera.scale;
@@ -774,18 +1129,17 @@ function moveGesture(event) {
     highlightGroupTarget(gesture, pointerPosition);
     return;
   }
+  const snap = (value) => dropping ? snapWidgetCoordinate(value, event) : value;
   if (mode === 'drag') {
-    widget.x = original.x + dx;
-    widget.y = original.y + dy;
+    setWidgetWorldPosition(widget, snap(original.x + dx), snap(original.y + dy));
     highlightGroupTarget(gesture, pointerPosition);
   } else {
     const edge = gesture.edge || 'se';
-    const left = edge.includes('w') ? Math.min(dx, original.width - 172) : 0;
-    const top = edge.includes('n') ? Math.min(dy, original.height - 116) : 0;
-    widget.x = original.x + left;
-    widget.y = original.y + top;
-    widget.width = edge.includes('e') ? Math.max(172, original.width + dx) : original.width - left;
-    widget.height = edge.includes('s') ? Math.max(116, original.height + dy) : original.height - top;
+    const left = edge.includes('w') ? Math.min(snap(original.x + dx) - original.x, original.width - minWidgetWidth) : 0;
+    const top = edge.includes('n') ? Math.min(snap(original.y + dy) - original.y, original.height - minWidgetHeight) : 0;
+    setWidgetWorldPosition(widget, original.x + left, original.y + top);
+    widget.width = edge.includes('e') ? Math.max(minWidgetWidth, snap(original.x + original.width + dx) - original.x) : original.width - left;
+    widget.height = edge.includes('s') ? Math.max(minWidgetHeight, snap(original.y + original.height + dy) - original.y) : original.height - top;
   }
   applyGeometry(card, widget);
 }
@@ -796,6 +1150,39 @@ function finishGesture(event) {
   if (current.moveFrame !== undefined) cancelAnimationFrame(current.moveFrame);
   const { card, widget, handle, pointer, changed, mode } = current;
   const dropped = event?.type === 'pointerup' && changed;
+  if (mode === 'region') {
+    gesture = undefined;
+    if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer);
+    if (!changed && event?.type === 'pointerup') activateLayout(current.layout.id);
+    else if (changed) { drawWidgets(); save(); }
+    return;
+  }
+  if (mode === 'preview') {
+    gesture = undefined;
+    if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer);
+    current.ghost?.remove();
+    scene.querySelectorAll('.layout-region.drop-target').forEach((region) => region.classList.remove('drop-target'));
+    if (!dropped) {
+      if (!changed && event?.type === 'pointerup') activateLayout(current.sourceLayout.id);
+      return;
+    }
+    const point = pointerPosition && camera.toWorld(pointerPosition.x, pointerPosition.y);
+    const destination = layoutAtWorldPoint(point);
+    if (!destination || destination.id === current.sourceLayout.id) return;
+    const okay = transferWidget(current.sourceLayout, destination, current.widget,
+      current.worldPosition?.x ?? current.original.x, current.worldPosition?.y ?? current.original.y);
+    if (!okay) {
+      report('That layout already contains this widget type.');
+      return;
+    }
+    refreshRegionBounds(current.sourceLayout);
+    refreshRegionBounds(destination);
+    drawLayouts();
+    drawWidgets();
+    save();
+    report(`${registry[current.widget.type]?.title || current.widget.type} moved to ${destination.name}`);
+    return;
+  }
   const target = dropped && mode !== 'resize' ? groupTarget(current, pointerPosition) : undefined;
   gesture = undefined;
   if (handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer);
@@ -806,6 +1193,38 @@ function finishGesture(event) {
   clearPeek(card);
   if (mode === 'resize') card.revealBlocked = overTitleArea(card, pointerPosition);
   if (!changed) return;
+  if (mode === 'drag' && dropped) {
+    const source = layout();
+    const point = pointerPosition && camera.toWorld(pointerPosition.x, pointerPosition.y);
+    const destination = layoutAtWorldPoint(point);
+    if (destination && destination.id !== source.id) {
+      const sourceRegion = source.region ?? { x: 0, y: 0 };
+      const worldX = sourceRegion.x + widget.x;
+      const worldY = sourceRegion.y + widget.y;
+      if (!transferWidget(source, destination, widget, worldX, worldY)) {
+        Object.assign(widget, current.saved);
+        report('That layout already contains this widget type.');
+      } else {
+        refreshRegionBounds(source);
+        refreshRegionBounds(destination);
+        report(`${registry[widget.type]?.title || widget.type} moved to ${destination.name}`);
+      }
+      drawLayouts();
+      drawWidgets();
+      save();
+      return;
+    }
+  }
+  if (mode === 'tab' && dropped) {
+    const source = layout();
+    const destination = layoutAtWorldPoint(pointerPosition && camera.toWorld(pointerPosition.x, pointerPosition.y));
+    if (destination && destination.id !== source.id) {
+      Object.assign(widget, current.saved);
+      drawWidgets();
+    report('Drag the grouped widget title bar to move the group together.');
+      return;
+    }
+  }
   if (target) {
     if (mode === 'tab') groups.detach(layout(), widget);
     groups.merge(layout(), widget, target.widget);
@@ -817,13 +1236,15 @@ function finishGesture(event) {
     if (!dropped || overTitleArea(card, pointerPosition)) return;
     const point = camera.toWorld(pointerPosition.x - 16, pointerPosition.y - 18);
     groups.detach(layout(), widget);
-    Object.assign(widget, point);
+    setWidgetWorldPosition(widget, snapWidgetCoordinate(point.x, event), snapWidgetCoordinate(point.y, event));
     drawWidgets();
     bringForward(cards.get(widget.id));
     report(`${registry[widget.type].title} detached`);
   } else {
     copyGroupGeometry(widget);
   }
+  refreshRegionBounds(layout());
+  drawRegions();
   save();
 }
 
@@ -835,22 +1256,18 @@ const weatherCode = new Map([
   [82, 'Heavy showers'], [85, 'Snow showers'], [86, 'Snow showers'], [95, 'Thunderstorm'], [96, 'Thunderstorm with hail'], [99, 'Thunderstorm with hail'],
 ]);
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const clockZones = [...new Set([timeZone, 'UTC', ...Intl.supportedValuesOf('timeZone')])];
-const clockFormats = new Map();
-function formatClock(zone, now) {
-  if (!clockFormats.has(zone)) clockFormats.set(zone, {
-    time: new Intl.DateTimeFormat('en-US', { timeZone:zone, hour:'numeric', minute:'2-digit', second:'2-digit' }),
-    date: new Intl.DateTimeFormat('en-US', { timeZone:zone, weekday:'long', month:'long', day:'numeric', year:'numeric' }),
-  });
-  const pair = clockFormats.get(zone);
-  return { time:pair.time.format(now), date:pair.date.format(now) };
+const clockTime = new Intl.DateTimeFormat('en-US', { hour:'numeric', minute:'2-digit', second:'2-digit' });
+const clockDate = new Intl.DateTimeFormat('en-US', { weekday:'long', month:'long', day:'numeric', year:'numeric' });
+function formatClock(now) {
+  return { time:clockTime.format(now), date:clockDate.format(now) };
 }
 function updateClock() {
   const now = new Date();
-  const selection = window.getSelection();
-  for (const content of workspace.querySelectorAll('.clock-content')) {
-    const values = formatClock(content.dataset.timeZone || timeZone, now);
+  const values = formatClock(now);
+  for (const card of cards.values()) {
+    const content = card.querySelector('.clock-content');
+    if (!content) continue;
+    const selection = content.ownerDocument.getSelection();
     for (const kind of ['time','date']) {
       const element = content.querySelector('.clock-' + kind);
       if (selection && !selection.isCollapsed && selection.containsNode(element, true)) continue;
@@ -1015,7 +1432,7 @@ function renderContent(content, widget) {
   }
   if (Object.hasOwn(extras?.registry ?? {}, widget.type)) {
     extras.render(content, widget, { save, report, node, button, labelButton, api, openConnections: openSettings,
-      getLayoutWidgets: () => layout().widgets, isCanvasInteracting: () => Boolean(gesture || camera.panning) });
+      getLayoutWidgets: () => layout().widgets, isCanvasInteracting: () => Boolean(gesture || camera.panning), isWidgetViewed });
     return;
   }
   if (widget.type === 'notes') {
@@ -1040,22 +1457,8 @@ function renderContent(content, widget) {
   }
   if (widget.type === 'clock') {
     content.classList.add('clock-content');
-    const zone = node('select', 'clock-zone');
-    zone.setAttribute('aria-label', 'Clock time zone');
-    for (const name of clockZones) {
-      const option = node('option', '', name.replaceAll('_', ' '));
-      option.value = name;
-      zone.append(option);
-    }
-    zone.value = clockZones.includes(widget.clockZone) ? widget.clockZone : timeZone;
-    content.dataset.timeZone = zone.value;
-    zone.addEventListener('change', () => {
-      content.dataset.timeZone = widget.clockZone = zone.value;
-      updateClock();
-      save();
-    });
-    const initial = formatClock(zone.value, new Date());
-    content.append(zone, node('div', 'clock-time', initial.time), node('div', 'clock-date', initial.date));
+    const initial = formatClock(new Date());
+    content.append(node('div', 'clock-time', initial.time), node('div', 'clock-date', initial.date));
     return;
   }
   const weather = widget.type === 'weather';
@@ -1116,10 +1519,24 @@ function renderContent(content, widget) {
   refresh();
 }
 
+function isWidgetViewed(element) {
+  const doc = element.ownerDocument;
+  const card = element.closest('.widget');
+  if (!doc.defaultView || doc.hidden || card?.hidden || card?.inert || card?.classList.contains('minimized')) return false;
+  if (doc === document && !overlayVisible) return false;
+  if (doc !== document && ![...poppedWidgets.values()].some(({ popup, visible }) => visible && !popup.closed && popup.document === doc)) return false;
+  const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
+  return width > 0 && height > 0 && right > 0 && bottom > 0 && left < doc.defaultView.innerWidth && top < doc.defaultView.innerHeight;
+}
+
 function refreshVisibleFeeds() {
-  if (document.hidden) return;
-  for (const widget of visibleWidgets()) {
-    if (!widget.minimized) cards.get(widget.id)?.querySelector('.widget-content')?.refreshIfStale?.();
+  if (overlayVisible) {
+    for (const widget of visibleWidgets()) {
+      if (!widget.minimized) cards.get(widget.id)?.querySelector('.widget-content')?.refreshIfStale?.();
+    }
+  }
+  for (const { widget, popup, visible } of poppedWidgets.values()) {
+    if (visible && !popup.closed && !popup.document.hidden) cards.get(widget.id)?.querySelector('.widget-content')?.refreshIfStale?.();
   }
 }
 
@@ -1161,15 +1578,19 @@ function syncSettings() {
   $('opacity-value').value = `${background.opacity}%`;
   $('media-name').textContent = background.media?.name || 'No media selected';
   const appearance = state.widgetAppearance;
+  $('widget-snap-grid').checked = appearance.snapToGrid;
   $('widget-material').value = appearance.material;
   document.body.dataset.material = appearance.material;
   $('widget-padding').value = appearance.padding;
   $('padding-value').value = `${appearance.padding} px`;
   $('widget-glow').value = appearance.glow;
   $('widget-motion').value = appearance.motion;
+  $('background-effects').checked = appearance.effectsEnabled;
+  $('widget-motion').disabled = !appearance.effectsEnabled;
   $('glow-value').value = `${appearance.glow}%`;
   document.body.style.setProperty('--widget-padding', `${appearance.padding}px`);
   document.body.style.setProperty('--widget-glow', `${appearance.glow * .45}px`);
+  for (const { popup } of poppedWidgets.values()) if (!popup.closed) applyPopoutAppearance(popup.document.body);
   syncBackground();
 }
 
@@ -1269,12 +1690,22 @@ for (const [input, property] of [['widget-padding', 'padding'], ['widget-glow', 
 }
 $('widget-motion').addEventListener('change', (event) => {
   state.widgetAppearance.motion = event.target.value;
-  if (event.target.value === 'off') effects.clear();
+  save();
+});
+$('background-effects').addEventListener('change', (event) => {
+  state.widgetAppearance.effectsEnabled = event.target.checked;
+  $('widget-motion').disabled = !event.target.checked;
+  if (event.target.checked) triggerEffect('open');
+  else effects?.clear();
   save();
 });
 $('widget-material').addEventListener('change', (event) => {
   state.widgetAppearance.material = event.target.value;
   syncSettings();
+  save();
+});
+$('widget-snap-grid').addEventListener('change', (event) => {
+  state.widgetAppearance.snapToGrid = event.target.checked;
   save();
 });
 $('restore-titles').addEventListener('click', () => {
@@ -1320,7 +1751,7 @@ window.addEventListener('pointermove', (event) => {
 });
 window.addEventListener('pointerup', (event) => {
   pointerPosition = { x: event.clientX, y: event.clientY };
-  if (gesture?.pointer === event.pointerId && gesture.pendingMove) moveGesture(event);
+  if (gesture?.pointer === event.pointerId && (gesture.pendingMove || gesture.changed)) moveGesture(event, true);
   finishGesture(event);
 });
 window.addEventListener('pointercancel', finishGesture);
@@ -1371,14 +1802,21 @@ initShortcut().catch(() => report('Shortcut status unavailable'));
 setInterval(updateClock, 1000);
 setInterval(refreshVisibleFeeds, 30000);
 let visibilityRefreshTimer;
-document.addEventListener('visibilitychange', () => {
+function updateOverlayVisibility(visible) {
+  if (overlayVisible === visible) return;
+  overlayVisible = visible;
   clearTimeout(visibilityRefreshTimer);
-  if (document.hidden) {
+  if (!visible) {
     pointerPosition = undefined;
     for (const card of cards.values()) clearPeek(card);
-    triggerEffect('close');
+    effects?.clear();
   } else {
     triggerEffect('open');
     visibilityRefreshTimer = setTimeout(refreshVisibleFeeds, 250);
   }
+}
+if (api?.onOverlayVisibility) api.onOverlayVisibility(updateOverlayVisibility);
+else document.addEventListener('visibilitychange', () => updateOverlayVisibility(!document.hidden));
+api?.onWidgetPopoutVisibility?.((name, visible) => {
+  for (const record of poppedWidgets.values()) if (record.name === name) record.visible = visible;
 });

@@ -6,11 +6,38 @@ Press **Shift+Tab** to toggle the overlay. Use borderless windowed or windowed g
 
 ## Widgets and layouts
 
+- Reddit Slideshow loads rendered posts from Reddit pages in an isolated, anonymous Electron session. It does not reuse the default browser's Reddit sign-in. The rendered page supplies image and supported video/RedGIFs media and pagination; live Reddit access has not been verified.
+
+- RSS and Reddit Slideshow fetch data only while the widget is actually in view. Hidden overlays, layouts, minimized widgets, and offscreen widgets wait until viewed. Reddit page-load failures are shown in the widget, and loaded slides are retained when a later page fails.
+
+MPC-HC/SVP crash diagnosis remains pending. Progress and verification are tracked in `state.md`.
+
+- Screen Sync's **Default** toggle uses the reconstructed initial frame-driven profile with 100% sampling and no added transition. Turning it off restores your saved capture and sampling controls.
+- Room Studio shows a locked 70-inch, 16:9 TV sampling map beside the physical room. Select a light, choose Box or Circle, click **Draw region**, and drag around its sampling area. Use **Move region** to reposition it. Drawing changes that light's manual screen mapping independently of its physical placement. Sampling-area scaling is reflected in the displayed region.
+- **Flip room view** reverses the camera, and **Swap views** swaps the two panels. Room depth is measured away from the TV/front wall. Complementary, opposing, and pastel palettes can be combined with spatial effects and speed. Screen Sync and Concert use screen colors.
+- Both Screen Sync profiles hold nearly tied dominant colors steady and ignore tiny changes relative to the last color sent. Clear new colors and accumulated changes still send immediately. Default keeps frame-driven capture, 100% sampling, and zero added fade.
+- Afterglow uses a stable Windows tray identity for each installation path and removes the icon early during normal shutdown. Windows can retain old ghost icons after forced termination until the notification area refreshes.
+
+- Room Studio has separate effect, color theme, and speed controls. Combine a spatial effect with any theme. Screen Sync and Concert use the screen's colors. Saved theme-only selections open as Breathing Room with their existing color theme.
+
+- Room Studio adds Rolling Tide, Breathing Room, Rainbow Pinwheel, and Fireflies. Color themes include Forest, Rose, Glacier, Candlelight, Sunset, and Candy Pastels. Slow runs at 0.1×, Very slow at 0.05×, and Glacial at 0.02×.
+
+- Add **Volume Mixer** for knobs that control Windows master volume and app sessions on the default output. Drag a knob up or down, or focus it and use the arrow keys. Use **Refresh** after opening or closing an audio app.
+
+- Add **Spotify Desktop** or **MusicBee** for previous, play/pause, and next. Open the player first. For Spotify, start a track so Windows can detect its media session.
+- MusicBee reads song, artist, album, and cover from the local MBXHub plugin on its default port (8080), or from a Windows media integration such as MBXHub's SMTC bridge. The playback buttons work with MusicBee directly.
+
+- Right-click a layout tab, or focus it and press **F2**, to rename that layout.
+- Weather Map has Local, Metro, Regional, and Wide zoom levels. Each level samples weather across its own area. The map shows model estimates for wind, temperature, and precipitation.
+- Jellyfin shows library counts and active playback sessions. Add it from the widget menu, then enter the server's private IPv4 address, HTTP port, and a Jellyfin API key in **Settings → Connections**.
+- Use **Background effects** in Settings to turn off overlay motion. Reddit Slideshow fits images inside the widget, accepts combined sources such as `r/news+games`, and pauses when it is out of view.
+
 - Add widgets from the top bar, drag by their title bars, and resize from any edge or corner.
-- Drop one title bar onto another to make a tabbed group. Drag a tab away from its group to pull it out. Layouts store groups, widget settings, sizes, positions, zoom and pan independently. LIFX Room Studio shares its room and lighting settings across layouts.
+- Widgets move and resize freely under the pointer, then snap to a 16-pixel grid on release. Hold **Shift** as you release to bypass snapping, or turn it off in **Settings → Widgets**.
+- Drop one title bar onto another to make a tabbed group. Drag a tab away from its group to pull it out. Layouts store groups, widget settings, sizes, positions, and widget zoom independently. LIFX Room Studio shares its room and lighting settings across layouts.
 - Hold the pointer over the original title-bar strip for two seconds to reveal it. Resizing suppresses the hover timer. To recover every title bar in a layout manually, use **Settings → Widgets → Restore all title bars in this layout**. Hold **Ctrl** while scrolling over widget content to zoom it.
-- **Ctrl+middle-click** on a widget resets that widget's zoom. On empty canvas it resets the overlay to 100%. **Ctrl+left-click** a widget or its title bar to fit the whole widget in view, or **Ctrl+right-click** to fit every widget in the layout.
-- Hold **Left Alt** and scroll to zoom the entire canvas around the cursor. Hold the middle mouse button or both primary mouse buttons and drag to pan. Each layout remembers its own zoom and position. Click the zoom percentage to reset the canvas view.
+- **Ctrl+middle-click** or **Alt+middle-click** on a widget or empty canvas centers the layout's widget cards at 100%, shrinking only when needed to fit every card. **Ctrl+left-click** fits a widget. **Ctrl+right-click** returns from widget focus to the layout, then opens the all-layout overview on the next use. **Fit All** opens that overview directly. The active layout outline is hidden while focusing its cards.
+- Hold **Left Alt** and scroll to zoom the entire canvas around the cursor. Hold the middle mouse button or both primary mouse buttons and drag to pan. The current camera framing is saved, while selecting a layout tab centers that layout's cards. Click the zoom percentage to reset the canvas view.
 - Use the top bar's **+** and **−** to add or delete layouts. A widget type present in both layouts moves to its new layout position. Closing and re-adding a widget restores its saved settings for that layout.
 - Choose tinted, clear, or frosted widget glass in Settings. Each theme has distinct background-only effects. Use Background motion to select Full, Soft, or Off.
 - Set a theme, solid color, image, animated image, or muted looping video in Settings. Keep selected media files in their original locations. Playback depends on the file's codec.
@@ -28,7 +55,7 @@ Press **Shift+Tab** to toggle the overlay. Use borderless windowed or windowed g
 | Calendar | Local month grid. Optionally show the next 14 days of events from the Google account's primary calendar. |
 | Crypto Prices, Hacker News | CoinGecko USD prices and Hacker News top stories. |
 | Steam | Public Steam news for a store app ID, with a link to the game's store page. |
-Previously added Media Player, Spotify, YouTube, and PlayStation widgets are still available in saved layouts. Spotify previews embedded content. Desktop playback controls for Spotify and MusicBee and separate always-on-top widget windows remain open requests.
+Previously added Media Player, Spotify, YouTube, and PlayStation widgets are still available in saved layouts. Spotify previews embedded content.
 
 ### Google Calendar sign-in
 
@@ -60,21 +87,23 @@ Open **Settings → Connections** to change service ports or enter credentials. 
 - Add **WLED** or **Shelly Switch** and set the device's private IPv4 address in **Settings → Connections**. WLED exposes power, brightness, and color. Shelly Gen2 / Plus exposes relay 0 and available power data. These widgets use local APIs without device authentication. Home Assistant can still be connected separately.
 - **Network** groups IPv4 and IPv6 neighbor observations by device. The list depends on what the PC has seen and can contain cached entries. The router's client list can include more devices.
 - **Air Quality**, **Weather Alerts**, **Earthquakes**, **GitHub Status**, and **Release Watch** are available under **Live feeds** in the searchable widget library. Air quality and U.S. weather alerts use the layout's Weather location, with Boardman as the default. AQI is modeled by Open-Meteo and CAMS.
+- Add separate RSS widgets for Ars Technica, BBC World, The Verge, and This Week in Videogames from **RSS feeds** in the widget picker. Articles show thumbnails where their feeds provide supported images.
+- **Reddit Slideshow** reads rendered posts from `r/subreddit` or `u/username`, with adjustable timing, pagination, and keyboard navigation. Its isolated Electron session is anonymous and cannot reuse a sign-in from your default browser, so sign-in and age-restricted feeds may not load. **Open in Presentation Mode** separately opens Reddit in your default browser, where the installed extension can use that browser's session. Live page access has not been verified. [Presentation Mode for Reddit](https://addons.mozilla.org/en-US/firefox/addon/presentation-mode-for-reddit/)
 
 ## Version 1.3.0
 
 - Synthwave has three alternating neon ripple patterns with color shifts and reflected arcs at widget edges. The waves are clipped to the background.
 - LIFX Lights reflows into columns as the widget widens. Drag on the color wheel to set hue and saturation. Arrow keys change hue and Shift + arrows change saturation.
-- LIFX Room lets you position lamps in 3D and run spatial themes and effects, a local audio-file visualizer, or display-based color sync. Choose a mode and start it explicitly. Set independent minimum and maximum brightness limits for effects.
+- LIFX Room lets you position lamps in 3D and run spatial themes and effects, a live computer-output visualizer, or display-based color sync. The Windows loopback capture path and three frequency bands are implemented; native capture behavior has not been verified. Choose a mode and start it explicitly. Set independent minimum and maximum brightness limits for effects.
 - Network attempts local reverse-DNS names and highlights newly observed devices. Some devices supply no name.
 - Z-Wave requires a compatible Z-Wave JS server and a paired controller. Enter its address under Connections.
-- Earthquakes has a draggable world globe. Weather has a regional map with model wind, temperature, and precipitation layers. RSS Reader offers technology, gaming, and world-news presets.
+- Earthquakes has a draggable world globe. Weather has a regional map with model wind, temperature, and precipitation layers. RSS Reader offers Ars Technica, BBC World, The Verge, and This Week in Videogames. The former Reddit-derived technology and gaming presets have been removed.
 - The copy icon on widget title bars copies widget configuration to another layout.
 - Crypto ranks 24-hour gainers and losers within the 50 largest tracked coins and opens USD price charts for selectable ranges. CoinGecko is primary, with CoinPaprika fallback where available.
 - Clock remembers a time zone per layout. Notes shows a word count. To-do filters open or completed tasks, and Stopwatch reports split times and highlights the fastest lap.
 - Space has a rotating ISS globe, timed position samples, upcoming orbital launches, and CelesTrak catalog entries for Hubble and Tiangong. The catalog shows orbital elements and their epoch.
 
-**Air Traffic (1.3.1)** shows aircraft reported by adsb.lol. It starts at the layout's Weather location or Boardman, Oregon. Pan the map, choose a 50–250 NM radius, or select an aircraft to inspect its altitude, speed and heading. Refreshes about every 20 seconds when visible.
+**Air Traffic (1.3.1)** shows aircraft reported by adsb.lol, with Airplanes.live as a fallback. It starts at the layout's Weather location or Boardman, Oregon. Pan the map, choose a 50–250 NM radius, or select an aircraft to inspect its altitude, speed and heading. It refreshes about every 20 seconds when visible and retains the last snapshot during a feed outage.
 
 ### Unpackaged changes
 
@@ -82,7 +111,7 @@ LIFX Room Studio defaults to an approximate 3D trace of the supplied apartment p
 
 The floor plan zoom ranges from 50% to 300% independently of room view height. **Expand room view** opens the larger editor. Room dimensions and TV mounting height are in feet, and the TV diagonal is fixed at 70 inches.
 
-**Screen sync** extends the prominent colors beside each fixture’s mapped screen position. You can override a fixture’s sampling position from its placement controls. **Concert** draws from the full screen palette and uses it in position-aware patterns. **Auto**, **Smooth**, and **Energetic** vary the show’s pacing and intensity.
+**Screen sync** extends the prominent colors beside each fixture’s mapped screen position. The bulbs apply a short fade between targets while Afterglow continues sampling. You can override a fixture’s sampling position from its placement controls. **Sampling area** adjusts the region width from 50% to 300% and can be changed while sync runs. **Concert** draws from the full screen palette and uses it in position-aware patterns. **Auto**, **Smooth**, and **Energetic** vary the show’s pacing and intensity.
 
 **Frame-driven stream** targets 30 fps, with the measured sample interval shown in Room Studio. If you need to switch capture methods, stop the effect and select **Continuous stream** or **Snapshots**. Capture performance depends on the display and the host.
 

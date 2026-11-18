@@ -12,7 +12,14 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   quit: () => ipcRenderer.invoke('overlay:quit'),
   pickMedia: () => ipcRenderer.invoke('overlay:pick-media'),
   pickPlaybackMedia: () => ipcRenderer.invoke('overlay:pick-playback-media'),
-  fetchWidget: (type, args) => ipcRenderer.invoke('overlay:widget-data', type, args),
+  fetchWidget: async (type, args) => {
+    const result = await ipcRenderer.invoke('overlay:widget-data', type, args)
+    if (typeof result?.feedError === 'string') throw new Error(result.feedError)
+    return result
+  },
+  controlDesktopPlayback: (player, action) => ipcRenderer.invoke('overlay:desktop-playback', player, action),
+  musicBeeNowPlaying: () => ipcRenderer.invoke('overlay:musicbee-now-playing'),
+  volumeMixer: (update) => ipcRenderer.invoke('overlay:volume-mixer', update),
   openStory: (id) => ipcRenderer.invoke('overlay:open-story', id),
   openLink: (url) => ipcRenderer.invoke('overlay:open-link', url),
   getHomeAssistantConfig: () => ipcRenderer.invoke('overlay:ha-config'),
@@ -20,9 +27,14 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   setHomeAssistantLight: (action) => ipcRenderer.invoke('overlay:ha-light', action),
   setHomeAssistantEntity: (action) => ipcRenderer.invoke('overlay:ha-entity', action),
   setLifxLight: (action) => ipcRenderer.invoke('overlay:lifx-set', action),
+  previewLifxColor: (action) => ipcRenderer.invoke('overlay:lifx-preview-color', action),
   getLifxRoomDisplays: () => ipcRenderer.invoke('overlay:lifx-room-displays'),
   getLifxRoomStatus: () => ipcRenderer.invoke('overlay:lifx-room-status'),
+  onOverlayVisibility: (callback) => { ipcRenderer.on('overlay:visibility', (_event, visible) => callback(visible)); },
+  onWidgetPopoutVisibility: (callback) => { ipcRenderer.on('overlay:widget-popout-visibility', (_event, name, visible) => callback(name, visible)); },
   startLifxRoom: (options) => ipcRenderer.invoke('overlay:lifx-room-start', options),
+  prepareWidgetPopout: (options) => ipcRenderer.invoke('overlay:prepare-widget-popout', options),
+  setLifxRoomSamplingArea: (options) => ipcRenderer.invoke('overlay:lifx-room-sampling-area', options),
   stopLifxRoom: (roomId) => ipcRenderer.invoke('overlay:lifx-room-stop', roomId),
   pushLifxRoomAudio: (options) => ipcRenderer.invoke('overlay:lifx-room-audio', options),
   getZwaveConfig: () => ipcRenderer.invoke('overlay:zwave-config'),

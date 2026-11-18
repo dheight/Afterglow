@@ -24,6 +24,21 @@ const rect = selector => `(() => {
   const {x, y, width, height} = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
   return {x, y, width, height};
 })()`;
+const cameraView = `(() => {
+  const matrix = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#canvas-scene')).transform);
+  return { x: matrix.m41, y: matrix.m42, scale: matrix.a };
+})()`;
+const layoutFrame = `(() => {
+  const workspace = document.querySelector('#workspace').getBoundingClientRect();
+  const cards = [...document.querySelectorAll('#canvas-scene > .widget')].filter(card =>
+    getComputedStyle(card).display !== 'none' && !card.hidden && !card.inert);
+  const rects = cards.map(card => card.getBoundingClientRect());
+  return { workspace: {left:workspace.left,top:workspace.top,right:workspace.right,bottom:workspace.bottom,
+      centerX:workspace.left+workspace.width/2,centerY:workspace.top+workspace.height/2},
+    cards: rects.map(({left,top,right,bottom})=>({left,top,right,bottom})),
+    bounds: rects.length ? {left:Math.min(...rects.map(r=>r.left)),top:Math.min(...rects.map(r=>r.top)),
+      right:Math.max(...rects.map(r=>r.right)),bottom:Math.max(...rects.map(r=>r.bottom))} : null };
+})()`;
 const near = (measured, expected, message) => assert.ok(
   Math.abs(measured - expected) < 1.5, `${message}: expected ${expected}, observed ${measured}`,
 );
@@ -91,11 +106,13 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   const titleX = view.x + 40 * scale;
   await drag(titleX, titleY, titleX + 60, titleY + 30);
   await delay(300);
-  near((await box()).x, view.x + 60, 'Zoomed widget drag x');
-  near((await box()).y, view.y + 30, 'Zoomed widget drag y');
+  const snappedX = Math.round((parseFloat(initialWorld.left) + 60 / scale) / 16) * 16;
+  const snappedY = Math.round((parseFloat(initialWorld.top) + 30 / scale) / 16) * 16;
+  near((await box()).x, view.x + (snappedX - parseFloat(initialWorld.left)) * scale, 'Zoomed widget drag x');
+  near((await box()).y, view.y + (snappedY - parseFloat(initialWorld.top)) * scale, 'Zoomed widget drag y');
   const dragged = await worldGeometry();
-  near(parseFloat(dragged.left), parseFloat(initialWorld.left) + 60 / scale, 'Dragged world x');
-  near(parseFloat(dragged.top), parseFloat(initialWorld.top) + 30 / scale, 'Dragged world y');
+  assert.equal(parseFloat(dragged.left), snappedX);
+  assert.equal(parseFloat(dragged.top), snappedY);
 
   await click(clock + ' [data-widget-action="hide-title"]');
   await waitFor(`getComputedStyle(document.querySelector('${title}')).display === 'none'`);
@@ -120,23 +137,114 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   await click('#restore-titles');
   await click('#settings-close');
   await waitFor(`!document.querySelector('${clock}').classList.contains('title-hidden')`);
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('${clock}'), '::after').content`), 'none');
 
   const closeClock = clock + ' [data-widget-action="close"]';
+  await evaluate(`document.querySelector('${content}').style.setProperty('--widget-zoom', '1.5')`);
+  const geometryBeforeLayoutFit = await worldGeometry();
+  const [altX, altY] = await center(clock);
+  await command('Input.dispatchMouseEvent', {type:'mousePressed', x:altX, y:altY, button:'middle', buttons:4, modifiers:1});
+  await command('Input.dispatchMouseEvent', {type:'mouseReleased', x:altX, y:altY, button:'middle', buttons:0, modifiers:1});
+  assert.equal(await evaluate(`document.querySelector('${content}').style.getPropertyValue('--widget-zoom')`), '1.5');
+  assert.deepEqual(await worldGeometry(), geometryBeforeLayoutFit, 'Alt+middle layout fit must not alter widget geometry');
+  assert.ok((await evaluate(cameraView)).scale <= 1, 'Alt+middle layout fit must cap canvas scale at 1');
+  let fittedLayout = await evaluate(layoutFrame);
+  assert.ok(fittedLayout.cards.length && fittedLayout.cards.every(card => card.left >= fittedLayout.workspace.left &&
+    card.top >= fittedLayout.workspace.top && card.right <= fittedLayout.workspace.right && card.bottom <= fittedLayout.workspace.bottom),
+    'Alt+middle must keep every active widget card inside the viewport');
+  near((fittedLayout.bounds.left + fittedLayout.bounds.right) / 2, fittedLayout.workspace.centerX,
+    'Alt+middle layout fit centers visible cards horizontally');
+  near((fittedLayout.bounds.top + fittedLayout.bounds.bottom) / 2, fittedLayout.workspace.centerY,
+    'Alt+middle layout fit centers visible cards vertically');
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'hidden',
+    'Active outline is hidden while focused on layout contents');
   const ctrlClick = async (x, y, button, buttons) => {
     const input = {x, y, button, clickCount: 1, modifiers: 2};
     await command('Input.dispatchMouseEvent', { ...input, type: 'mousePressed', buttons });
     await command('Input.dispatchMouseEvent', { ...input, type: 'mouseReleased', buttons: 0 });
   };
+  const workspace = await evaluate(rect('#workspace'));
+  const blankCanvasPoint = [workspace.x + workspace.width - 20, workspace.y + workspace.height - 20];
+  await ctrlClick(...blankCanvasPoint, 'right', 2);
+  const noSnapshotRegion = await evaluate(rect('.layout-region.active'));
+  near(noSnapshotRegion.x + noSnapshotRegion.width / 2, workspace.x + workspace.width / 2, 'No-snapshot Ctrl-right fit center x');
+  near(noSnapshotRegion.y + noSnapshotRegion.height / 2, workspace.y + workspace.height / 2, 'No-snapshot Ctrl-right fit center y');
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'visible',
+    'Active outline is visible in the all-layout overview');
+  const overviewView = await evaluate(cameraView);
+  fittedLayout = await evaluate(layoutFrame);
+  assert.ok(fittedLayout.cards.every(card => card.left >= fittedLayout.workspace.left && card.top >= fittedLayout.workspace.top &&
+    card.right <= fittedLayout.workspace.right && card.bottom <= fittedLayout.workspace.bottom),
+    'All-layout overview must keep active content in the viewport');
   await ctrlClick(...await center(closeClock), 'left', 1);
   const fitted = await box();
-  const workspace = await evaluate(rect('#workspace'));
   near(fitted.x + fitted.width / 2, workspace.x + workspace.width / 2, 'Widget fit center x');
   near(fitted.y + fitted.height / 2, workspace.y + workspace.height / 2, 'Widget fit center y');
+  const focusedMainView = await evaluate(cameraView);
+  assert.notDeepEqual(focusedMainView, overviewView, 'Fitting the widget should change the camera view');
+  assert.deepEqual(await worldGeometry(), geometryBeforeLayoutFit, 'Widget focus must not move or resize the widget');
+  assert.equal(await evaluate(`document.querySelector('${content}').style.getPropertyValue('--widget-zoom')`), '1.5',
+    'Widget focus must preserve its independent content zoom');
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'hidden');
+  await ctrlClick(...blankCanvasPoint, 'right', 2);
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'layout'`);
+  assert.ok((await evaluate(cameraView)).scale <= 1, 'Ctrl-right from widget focus must fit layout contents at scale <= 1');
+  fittedLayout = await evaluate(layoutFrame);
+  assert.ok(fittedLayout.cards.every(card => card.left >= fittedLayout.workspace.left && card.top >= fittedLayout.workspace.top &&
+    card.right <= fittedLayout.workspace.right && card.bottom <= fittedLayout.workspace.bottom));
+  near((fittedLayout.bounds.left + fittedLayout.bounds.right) / 2, fittedLayout.workspace.centerX,
+    'Ctrl-right layout fit centers visible cards horizontally');
+  near((fittedLayout.bounds.top + fittedLayout.bounds.bottom) / 2, fittedLayout.workspace.centerY,
+    'Ctrl-right layout fit centers visible cards vertically');
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'hidden');
+  await ctrlClick(...blankCanvasPoint, 'right', 2);
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'overview'`);
+  const overviewRegionRects = await evaluate(`Array.from(document.querySelectorAll('.layout-region'), region => region.getBoundingClientRect().toJSON())`);
+  assert.ok(overviewRegionRects.every(region => region.left >= workspace.x && region.top >= workspace.y &&
+    region.right <= workspace.x + workspace.width && region.bottom <= workspace.y + workspace.height),
+    'Ctrl-right from layout focus must show every layout region in the overview');
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'visible');
+  await click('#canvas-fit-all');
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'overview'`);
+  assert.deepEqual(await evaluate(cameraView), overviewView, 'Fit All retains its all-layout overview framing');
   await ctrlClick(...await center(title), 'right', 2);
   const cards = await evaluate('Array.from(document.querySelectorAll(".widget"), card => card.getBoundingClientRect().toJSON())');
   assert.ok(cards.length > 1);
   assert.ok(cards.every(card => card.left > workspace.x && card.right < workspace.x + workspace.width &&
     card.top > workspace.y && card.bottom < workspace.y + workspace.height));
+
+  await click('#widget-add');
+  await evaluate(`document.querySelector('[data-add-widget="rss-twiv"]')?.scrollIntoView({block:'center'})`);
+  await click('[data-add-widget="rss-twiv"]');
+  const twiv = '[data-widget-type="rss-twiv"]';
+  await waitFor(`document.querySelector('${twiv}')`);
+  await waitFor(`!document.querySelector('${twiv}').classList.contains('entering')`);
+  await ctrlClick(...await center(twiv + ' .widget-titlebar'), 'right', 2);
+  const twivFit = await evaluate(`Array.from(document.querySelectorAll('.widget'), card => card.getBoundingClientRect().toJSON())`);
+  assert.ok(twivFit.length > 1 && twivFit.every(card => card.left > workspace.x && card.right < workspace.x + workspace.width &&
+    card.top > workspace.y && card.bottom < workspace.y + workspace.height));
+  const resizeGrip = twiv + ' .resize-grip[data-edge="se"]';
+  let [gripX, gripY] = await center(resizeGrip);
+  const shrinkDelta = await evaluate(`(() => {
+    const card=document.querySelector('${twiv}');
+    const scale=card.getBoundingClientRect().width/parseFloat(card.style.width);
+    const x=parseFloat(card.style.left),y=parseFloat(card.style.top),width=parseFloat(card.style.width),height=parseFloat(card.style.height);
+    return {x:(Math.round((x+112)/16)*16-(x+width))*scale,y:(Math.round((y+72)/16)*16-(y+height))*scale};
+  })()`);
+  await drag(gripX, gripY, gripX + shrinkDelta.x, gripY + shrinkDelta.y);
+  let twivSize = await evaluate(`(() => { const card=document.querySelector('${twiv}'); return {width:parseFloat(card.style.width),height:parseFloat(card.style.height)}; })()`);
+  assert.ok(twivSize.width >= 112 && twivSize.width <= 128);
+  assert.ok(twivSize.height >= 72 && twivSize.height <= 88);
+  [gripX, gripY] = await center(resizeGrip);
+  const growDelta = await evaluate(`(() => {
+    const card=document.querySelector('${twiv}');
+    const scale=card.getBoundingClientRect().width/parseFloat(card.style.width);
+    const x=parseFloat(card.style.left),y=parseFloat(card.style.top),width=parseFloat(card.style.width),height=parseFloat(card.style.height);
+    return {x:(x+650-(x+width))*scale,y:(y+320-(y+height))*scale};
+  })()`);
+  await drag(gripX, gripY, gripX + growDelta.x, gripY + growDelta.y);
+  twivSize = await evaluate(`(() => { const card=document.querySelector('${twiv}'); return {width:parseFloat(card.style.width),height:parseFloat(card.style.height)}; })()`);
+  assert.ok(twivSize.width >= 640 && twivSize.height >= 304);
 
   await click('#canvas-reset');
   const notes = '[data-widget-type="notes"]';
@@ -157,6 +265,78 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   await click('#layout-add');
   await evaluate('document.querySelector("#layout-name").value = "Room QA"');
   await click('#layout-submit');
+  await waitFor('document.querySelectorAll(".layout-region").length === 2');
+  const fitAll = async () => {
+    await click('#canvas-fit-all');
+    await waitFor(`(() => { const ws=document.querySelector('#workspace').getBoundingClientRect(); return [...document.querySelectorAll('.layout-region')].every(r => { const b=r.getBoundingClientRect(); return b.left >= ws.left && b.top >= ws.top && b.right <= ws.right && b.bottom <= ws.bottom; }); })()`);
+  };
+  await fitAll();
+  const mainRegion = '.layout-region[data-layout-id="default"]';
+  const mainBefore = await evaluate(`document.querySelector('${mainRegion}').style.left`);
+  const [regionX, regionY] = await center(mainRegion + ' .layout-region-header');
+  await drag(regionX, regionY, regionX + 35, regionY + 15);
+  await waitFor(`document.querySelector('${mainRegion}').style.left !== ${JSON.stringify(mainBefore)}`);
+  await fitAll();
+  await click('#layout-tabs button:last-of-type');
+  await click('#widget-add');
+  await evaluate(`document.querySelector('[data-add-widget="stopwatch"]')?.scrollIntoView({block:'center'})`);
+  await click('[data-add-widget="stopwatch"]');
+  const stopwatch = '[data-widget-type="stopwatch"]';
+  await waitFor(`document.querySelector('${stopwatch}')`);
+  await waitFor(`!document.querySelector('${stopwatch}').classList.contains('entering')`);
+  const stopwatchId = await evaluate(`document.querySelector('${stopwatch}').dataset.widgetId`);
+  await click('#layout-tabs button:last-of-type');
+  await waitFor(`document.querySelector('#layout-tabs button:last-of-type').getAttribute('aria-selected') === 'true'`);
+  const qaRegionView = await evaluate(cameraView);
+  const panStart = await center(stopwatch);
+  await sendMouse('mousePressed', panStart[0], panStart[1], 'middle', 4);
+  await sendMouse('mouseMoved', panStart[0] - 41, panStart[1] + 27, 'none', 4);
+  await sendMouse('mouseReleased', panStart[0] - 41, panStart[1] + 27, 'middle', 0);
+  const customQaView = await evaluate(cameraView);
+  assert.notDeepEqual(customQaView, qaRegionView, 'Pan should make the saved focus view distinct from layout framing');
+  await ctrlClick(...await center(stopwatch + ' .widget-titlebar'), 'left', 1);
+  assert.notDeepEqual(await evaluate(cameraView), customQaView, 'Widget focus should save the custom layout view');
+  await click('#layout-tabs button:first-of-type');
+  await waitFor(`document.querySelector('#layout-tabs button:first-of-type').getAttribute('aria-selected') === 'true'`);
+  await click('#layout-tabs button:last-of-type');
+  await waitFor(`document.querySelector('#layout-tabs button:last-of-type').getAttribute('aria-selected') === 'true'`);
+  assert.deepEqual(await evaluate(cameraView), qaRegionView, 'Returning to a layout should frame its region');
+  await ctrlClick(...blankCanvasPoint, 'right', 2);
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'overview'`);
+  const switchedOverview = await evaluate(cameraView);
+  const switchedRegions = await evaluate(`Array.from(document.querySelectorAll('.layout-region'), region => region.getBoundingClientRect().toJSON())`);
+  assert.ok(switchedRegions.every(region => region.left >= workspace.x && region.top >= workspace.y &&
+    region.right <= workspace.x + workspace.width && region.bottom <= workspace.y + workspace.height),
+    'Ctrl-right after layout selection should fit every region, without a stale widget-focus camera');
+  await ctrlClick(...blankCanvasPoint, 'right', 2);
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'layout'`);
+  assert.deepEqual(await evaluate(cameraView), qaRegionView,
+    'Ctrl-right from overview should return to the selected layout region, not stale widget focus');
+  assert.notDeepEqual(switchedOverview, qaRegionView);
+  console.log('Layout framing round-tripped through widget focus; tab selection cleared stale camera state and Ctrl-right toggled overview/layout.');
+  await fitAll();
+  const [stopwatchX, stopwatchY] = await center(stopwatch + ' .widget-titlebar .title');
+  const [mainX, mainY] = await center(mainRegion);
+  await drag(stopwatchX, stopwatchY, mainX, mainY);
+  await waitFor(`document.querySelector('${mainRegion} .layout-widget-preview[data-widget-id="${stopwatchId}"]')`);
+  await waitFor(`!document.querySelector('.widget[data-widget-id="${stopwatchId}"]')`);
+  assert.equal(await evaluate(`Boolean(document.querySelector('.widget[data-widget-id="${stopwatchId}"]'))`), false);
+  await click('#layout-tabs button:first-of-type');
+  await waitFor(`document.querySelector('.widget[data-widget-id="${stopwatchId}"]')`);
+  await waitFor(`!document.querySelector('.widget[data-widget-id="${stopwatchId}"]').classList.contains('entering')`);
+  await delay(450);
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'hidden');
+  assert.ok((await evaluate(cameraView)).scale <= 1, 'Selecting a layout should cap the visible-card fit at scale 1');
+  fittedLayout = await evaluate(layoutFrame);
+  assert.ok(fittedLayout.cards.length && fittedLayout.cards.every(card => card.left >= fittedLayout.workspace.left &&
+    card.top >= fittedLayout.workspace.top && card.right <= fittedLayout.workspace.right && card.bottom <= fittedLayout.workspace.bottom),
+    'Selecting a moved layout should keep all visible widget cards in the viewport');
+  assert.ok(Math.abs((fittedLayout.bounds.left + fittedLayout.bounds.right) / 2 - fittedLayout.workspace.centerX) < 3,
+    'Selecting a moved layout centers visible cards horizontally');
+  assert.ok(Math.abs((fittedLayout.bounds.top + fittedLayout.bounds.bottom) / 2 - fittedLayout.workspace.centerY) < 3,
+    'Selecting a moved layout centers visible cards vertically');
+  await click('#layout-tabs button:last-of-type');
+  await waitFor(`document.querySelector('.widget[data-widget-type="lifx-room"]') === null`);
   const room = '[data-widget-type="lifx-room"]';
   const addRoom = async () => {
     await click('#widget-add');
@@ -186,6 +366,14 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   })()`);
   await evaluate(`${roomButton('Start effect')}.click()`);
   await waitFor('qaRoomSession?.mode === "screen"');
+  await evaluate(`(() => {
+    overlayAPI.setLifxRoomSamplingArea = async (options) => { globalThis.qaSamplingArea = options.percent; };
+    const slider = ${roomControl('Sampling area')};
+    slider.value = 125;
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitFor('globalThis.qaSamplingArea === 125');
 
   await click('#layout-tabs button:first-of-type');
   await waitFor(`!document.querySelector('${room}')`);
@@ -221,16 +409,35 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
 
   await command('Page.reload');
   await waitFor(`${roomControl('Room view height')}?.value === '252'`);
+  assert.equal(await evaluate(`${roomControl('Sampling area')}.value`), '125');
   assert.equal(await evaluate(`${roomControl('Room effect')}.value`), 'screen');
+  const regionsBeforeReload = await evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1')).layouts.map(entry => ({id:entry.id, region:entry.region}))`);
   console.log('Room Studio shared controls and the screen sync session across layouts, continued without a visible widget, and saved shared settings through reload.');
+  assert.equal(await evaluate('document.querySelectorAll(".layout-region").length'), 2);
+  assert.ok(await evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1')).canvasView`));
+  assert.ok(regionsBeforeReload.every(entry => Number.isFinite(entry.region?.x) && Number.isFinite(entry.region?.y)));
+  console.log('Shared canvas fit-all, region repositioning, cross-layout widget transfer, region refocus, variable widget sizing, and persisted regions passed.');
 
   await evaluate(`localStorage.setItem('glass-overlay.v1', JSON.stringify({
-    active: 'legacy', layouts: [{ id: 'legacy', name: 'Legacy', widgets: [], widgetConfigs: { 'lifx-room': { floorZoom: 2.5 } } }]
+    active: 'legacy', layouts: [
+      { id: 'legacy', name: 'Legacy', view: { x: -120, y: 40, scale: 1.2 }, widgets: [
+        { id: 'legacy-clock', type: 'clock', x: 48, y: 32, width: 290, height: 167 }
+      ], widgetConfigs: { 'lifx-room': { floorZoom: 2.5 } } },
+      { id: 'legacy-two', name: 'Legacy Two', view: { x: -210, y: 18, scale: 0.8 }, widgets: [
+        { id: 'legacy-notes', type: 'notes', x: 96, y: 72, width: 260, height: 200, note: 'Keep coordinates' }
+      ] }
+    ]
   }))`);
   await command('Page.reload');
   await waitFor('document.querySelector("#layout-tabs button")?.textContent === "Legacy"');
+  assert.equal(await evaluate('document.querySelectorAll(".layout-region").length'), 2);
+  assert.equal(await evaluate('document.querySelector("[data-widget-id=legacy-clock]").style.left'), '48px');
   await addRoom();
   assert.equal(await evaluate(`${roomControl('Floor plan zoom')}.value`), '250');
+  assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1')).canvasView`), { x: -120, y: 40, scale: 1.2 });
+  const migratedRegions = await evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1')).layouts.map(entry=>entry.region)`);
+  assert.ok(migratedRegions.every(region => Number.isFinite(region?.x) && Number.isFinite(region?.y) &&
+    Number.isFinite(region?.bounds?.left) && region.bounds.right > region.bounds.left));
 
   assert.deepEqual(errors, []);
   console.log('Left Alt anchored zoom, right Alt isolation, both pan gestures, zoomed widget drag, zoomed title recovery, camera reset, stationary native-pointer fallback, and manual restoration passed.');

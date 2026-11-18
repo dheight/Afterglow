@@ -208,6 +208,22 @@ function createLifx({ socketFactory = createSocket, readInterfaces = networkInte
     return true
   }
 
+  async function previewColor({ id, color } = {}) {
+    if (typeof id !== 'string' || !allowedId.test(id)) throw new Error('Select a discovered LIFX light.')
+    if (!color || !Number.isFinite(color.hue) || color.hue < 0 || color.hue > 360 ||
+        !Number.isFinite(color.saturation) || color.saturation < 0 || color.saturation > 100 ||
+        (color.kelvin !== undefined && (!Number.isInteger(color.kelvin) || color.kelvin < 2500 || color.kelvin > 9000))) {
+      throw new Error('Enter a valid LIFX preview color.')
+    }
+    const pending = changing.get(id)
+    if (pending) await pending.catch(() => {})
+    const device = devices.get(id)
+    if (!device || Date.now() - lastDiscovery > 120000) throw new Error('Refresh LIFX devices and select a light that responds.')
+    if (!device.light.power) return false
+    return sendScreenColor({ id, brightness: device.light.brightness,
+      color: { hue: color.hue, saturation: color.saturation, kelvin: color.kelvin ?? device.light.kelvin } }, 0)
+  }
+
   async function command(id, change) {
     if (scan) await scan
     const device = devices.get(id)
@@ -273,7 +289,7 @@ function createLifx({ socketFactory = createSocket, readInterfaces = networkInte
     return next
   }
 
-  return { lights, setLight, sendScreenColor }
+  return { lights, setLight, previewColor, sendScreenColor }
 }
 
 module.exports = { createLifx, encodePacket, decodePacket, readColor, broadcastAddresses }

@@ -16,6 +16,50 @@ test('new room effects respond to every placement axis and advance with time', (
   }
 })
 
+test('multi-color themes blend continuously and purple-orange keeps both color families', async () => {
+  let time = 0
+  let tick
+  const sent = []
+  const ids = ['000000000001', '000000000002']
+  const engine = createLifxRoomEngine({
+    now: () => time,
+    schedule: run => { tick = run; return 'tick' },
+    clear() {},
+    lifx: {
+      lights: async () => ({ lights: ids.map(id => ({ id, power: true })) }),
+      setLight: async change => { sent.push(change) },
+    },
+  })
+  engine.start({ roomId: 'palette-blend', mode: 'breathe', theme: 'purpleorange', fixtures: [
+    { id: ids[0], x: .1, y: .5, z: .5 }, { id: ids[1], x: .8, y: .5, z: .5 },
+  ] })
+  tick()
+  await new Promise(setImmediate)
+  const initial = new Map(sent.map(({ id, color }) => [id, color.hue]))
+  assert.ok(initial.get(ids[0]) > 280 && initial.get(ids[0]) < 340, `purple fixture hue was ${initial.get(ids[0])}`)
+  assert.ok(initial.get(ids[1]) < 55 || initial.get(ids[1]) > 345, `orange fixture hue was ${initial.get(ids[1])}`)
+  assert.notEqual(initial.get(ids[0]), initial.get(ids[1]))
+  time = 1000
+  tick()
+  await new Promise(setImmediate)
+  const later = new Map(sent.slice(-2).map(({ id, color }) => [id, color.hue]))
+  assert.notEqual(later.get(ids[0]), initial.get(ids[0]), 'palette hues should move between their source colors')
+  assert.notEqual(later.get(ids[1]), initial.get(ids[1]), 'palette hues should move between their source colors')
+  engine.stop()
+})
+
+test('MilkDrop-inspired audio lighting reacts to bass, mids, treble, and fixture position', () => {
+  const position = { x: .15, y: .5, z: .5 }
+  const bass = sceneColor('visualizer', position, 1, [1, .2, .1])
+  const mid = sceneColor('visualizer', position, 1, [.1, 1, .1])
+  const treble = sceneColor('visualizer', position, 1, [.1, .2, 1])
+  const right = sceneColor('visualizer', { ...position, x: .85 }, 1, [1, .2, .1])
+  assert.notDeepEqual(bass, mid)
+  assert.notDeepEqual(mid, treble)
+  assert.notDeepEqual(bass, right, 'the light show should sweep across room placement')
+  assert.ok(bass.brightness > 20)
+})
+
 test('concert only uses colors present in the whole frame and treats black as darkness', () => {
   const light = { x: .15, y: .5, z: .5 }
   const paletteFor = (pixels) => concertPalette({ bitmap: Buffer.from(pixels.flat()) })
@@ -67,6 +111,99 @@ test('bezel sampling can pick up nearby picture color past a dark edge', () => {
   assert.equal(sampleZone(black, .5, 1).saturation, 0)
 })
 
+test('near-tied colors hold steady, but a clear new color wins immediately', () => {
+  const pixels = Array.from({ length: 16 }, (_, column) => column < 8 ? [0, 0, 255, 255] : [255, 0, 0, 255])
+  const image = { getSize: () => ({ width: 16, height: 1 }), toBitmap: () => Buffer.from(pixels.flat()) }
+  const blue = { hue: 240, saturation: 100, brightness: 100 }
+  assert.equal(sampleZone(image, .5, .5, blue).hue, 240)
+  assert.equal(sampleZone(image, .46, .5, blue).hue, 0)
+})
+
+function screenHarness(screenDefault) {
+  let time = 0
+  let tick
+  let pixels = [[0, 0, 255, 255]]
+  const sent = []
+  const id = '000000000001'
+  const engine = createLifxRoomEngine({
+    now: () => time,
+    schedule: run => { tick = run; return 'tick' },
+    clear: () => {},
+    screen: { getAllDisplays: () => [{ id: 1 }] },
+    screenCapture: {
+      takeFrame: () => ({ width: pixels.length, height: 1, bitmap: Buffer.from(pixels.flat()), capturedAt: time }),
+      setFrameListener() {},
+      stop() {},
+    },
+    lifx: {
+      lights: async () => ({ lights: [{ id, power: true }] }),
+      sendScreenColor: async (change, transitionMs) => { sent.push({ ...change, transitionMs }); return true },
+    },
+  })
+  engine.start({ roomId: 'noise', mode: 'screen', displayId: '1', captureMethod: 'frame', screenDefault,
+    fixtures: [{ id, x: .5, y: .5, z: .5, screenX: .5, screenY: .5 }] })
+  return {
+    engine, sent,
+    async frame(nextPixels, at) {
+      pixels = nextPixels
+      time = at
+      tick()
+      await new Promise(setImmediate)
+    },
+  }
+}
+
+test('both screen profiles reject tiny jitter while cumulative ramps and clear colors send immediately', async () => {
+  for (const screenDefault of [false, true]) {
+    const { engine, sent, frame } = screenHarness(screenDefault)
+    await frame([[0, 0, 255, 255]], 33)
+    assert.equal(sent.length, 1)
+    await frame([[2, 0, 255, 255]], 66)
+    await frame([[0, 2, 255, 255]], 99)
+    await frame([[0, 0, 252, 255]], 132)
+    assert.equal(sent.length, 1, 'small noise including the hue wrap does not restart transitions')
+    await frame([[0, 0, 248, 255]], 165)
+    assert.equal(sent.length, 2, 'brightness drift accumulates against the last sent color')
+    await frame([[255, 0, 0, 255]], 198)
+    assert.equal(sent.length, 3)
+    assert.equal(sent.at(-1).color.hue, 240, 'a decisive color sends in the same frame')
+    await frame([[0, 255, 0, 255]], 231)
+    assert.equal(sent.length, 4, 'actual rapid content changes remain responsive')
+    await frame([[235, 237, 236, 255]], 264)
+    assert.deepEqual(sent.at(-1).color, { hue: 0, saturation: 0, kelvin: 9000 })
+    await frame([[0, 0, 0, 255]], 297)
+    assert.equal(sent.at(-1).brightness, 0)
+    const count = sent.length
+    await frame([[0, 0, 0, 255]], 330)
+    assert.equal(sent.length, count)
+    await frame([[0, 0, 0, 255]], 797)
+    assert.equal(sent.length, count + 1, 'unchanged targets retain the periodic refresh')
+    assert.equal(sent.at(-1).transitionMs, screenDefault ? 0 : 45)
+    engine.stop()
+  }
+})
+
+test('Default retains the dominant color across near ties but releases it when absent', async () => {
+  const { engine, sent, frame } = screenHarness(true)
+  const blue = [255, 0, 0, 255], red = [0, 0, 255, 255]
+  await frame(Array(16).fill(blue), 33)
+  await frame(Array.from({ length: 16 }, (_, column) => column < 8 ? red : blue), 66)
+  assert.equal(sent.length, 1)
+  await frame(Array(16).fill(red), 99)
+  assert.equal(sent.length, 2)
+  assert.equal(sent.at(-1).color.hue, 0)
+  engine.stop()
+})
+
+test('wider sampling picks up prominent color around a narrow dark band', () => {
+  const pixels = Array.from({ length: 100 }, (_, column) =>
+    column >= 45 && column < 55 ? [0, 0, 0, 255] : [0, 0, 255, 255])
+  const image = { getSize: () => ({ width: 100, height: 1 }), toBitmap: () => Buffer.from(pixels.flat()) }
+  const previous = { hue: 0, saturation: 0, brightness: 3 }
+  assert.equal(sampleZone(image, .5, .5, previous).saturation, 100)
+  assert.equal(sampleZone(image, .5, .5, previous, .5).saturation, 0)
+})
+
 test('screen sync uses a stream frame and skips a tick without a new frame', async () => {
   let nextTick
   let tickDelay
@@ -113,8 +250,12 @@ test('screen sync uses a stream frame and skips a tick without a new frame', asy
   await new Promise(setImmediate)
   assert.equal(engine.status().captureMode, 'stream')
   assert.equal(engine.status().captureProducer, 'frame')
+  assert.equal(engine.setSamplingArea({ roomId: 'other', percent: 60 }), false)
+  assert.equal(engine.setSamplingArea({ roomId: 'stream', percent: 75 }), true)
+  assert.equal(engine.setSamplingArea({ roomId: 'stream', percent: 300 }), true)
+  assert.equal(engine.setSamplingArea({ roomId: 'stream', percent: 100 }), true)
   assert.equal(sent[0].color.hue, 120)
-  assert.equal(sent[0].transitionMs, 0)
+  assert.equal(sent[0].transitionMs, 45)
   assert.equal(sent[1].color.hue, 0)
   time = 153
   nextTick()
@@ -129,7 +270,7 @@ test('screen sync uses a stream frame and skips a tick without a new frame', asy
   await new Promise(setImmediate)
   assert.equal(sent.at(-1).color.hue, 300)
   assert.equal(sent.at(-1).color.saturation, 100)
-  assert.equal(sent.at(-1).transitionMs, 0)
+  assert.equal(sent.at(-1).transitionMs, 45)
 
   delivered = false
   upperColor = [235, 237, 236, 255]
@@ -205,10 +346,10 @@ test('screen sync sends each captured frame without waiting for slow fixtures', 
   engine.start({ roomId: 'test', mode: 'screen', displayId: '1',
     fixtures: [first, second, off, 'monster-neon'].map((id, index) => ({ id, x: [.1, .9, .5, .5][index], y: .9, z: .5 })) })
   await advance(120)
-  assert.deepEqual(commands, [[first, 120, 0], [second, 120, 0]])
+  assert.deepEqual(commands, [[first, 120, 45], [second, 120, 45]])
   assert.equal(bitmapReads, 1)
   await advance(240)
-  assert.deepEqual(commands, [[first, 120, 0], [second, 120, 0]])
+  assert.deepEqual(commands, [[first, 120, 45], [second, 120, 45]])
   assert.deepEqual(captures, [120, 240])
   assert.equal(engine.status().frameIntervalMs, 120)
   assert.equal(discoveries, 1)
@@ -220,15 +361,15 @@ test('screen sync sends each captured frame without waiting for slow fixtures', 
   assert.equal(discoveries, 2)
   await advance(2280)
   assert.equal(engine.status().updating, 1)
-  assert.deepEqual(commands.at(-1), [off, 2280, 0])
+  assert.deepEqual(commands.at(-1), [off, 2280, 45])
   assert.equal(bitmapReads, captures.length)
 
   powered = [first, second]
   await advance(4320)
-  assert.deepEqual(commands.slice(-2), [[first, 4320, 0], [second, 4320, 0]])
+  assert.deepEqual(commands.slice(-2), [[first, 4320, 45], [second, 4320, 45]])
   engine.stop('test')
   await advance(5000)
-  assert.deepEqual(commands.at(-1), [second, 4320, 0])
+  assert.deepEqual(commands.at(-1), [second, 4320, 45])
   assert.equal(engine.status().roomId, '')
 
   engine.deferScreenCapture()

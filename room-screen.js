@@ -1,8 +1,23 @@
 'use strict';
 
+let captureGeneration = 0;
+let stopCurrentCapture = () => {};
+window.stopRoomScreenCapture = () => {
+  captureGeneration++;
+  stopCurrentCapture();
+};
+window.addEventListener('pagehide', window.stopRoomScreenCapture);
+window.addEventListener('beforeunload', window.stopRoomScreenCapture);
+
 window.startRoomScreenCapture = async (frameDriven = false) => {
+  window.stopRoomScreenCapture();
+  const generation = captureGeneration;
   const stream = await navigator.mediaDevices.getDisplayMedia({ audio: false,
     video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 30, max: 30 } } });
+  if (generation !== captureGeneration) {
+    stream.getTracks().forEach(track => track.stop());
+    return;
+  }
   const video = document.createElement('video');
   video.muted = true;
   video.srcObject = stream;
@@ -11,7 +26,6 @@ window.startRoomScreenCapture = async (frameDriven = false) => {
   canvas.width = 96;
   canvas.height = 54;
   const context = canvas.getContext('2d', { willReadFrequently: true });
-  await video.play();
 
   // Keep the latest decoded picture, and send only the small color-analysis frame.
   let sending = false;
@@ -21,14 +35,22 @@ window.startRoomScreenCapture = async (frameDriven = false) => {
   let lastVideoFrame = performance.now();
   const useVideoFrames = frameDriven && typeof video.requestVideoFrameCallback === 'function';
   function stop() {
+    if (stopped) return;
     stopped = true;
     clearInterval(timer);
     if (frameCallback !== undefined) video.cancelVideoFrameCallback(frameCallback);
     stream.getTracks().forEach((track) => track.stop());
+    video.pause();
+    video.srcObject = null;
+    video.remove();
+    canvas.width = canvas.height = 0;
   }
+  stopCurrentCapture = stop;
+  try { await video.play(); } catch (error) { stop(); throw error; }
+  if (stopped || generation !== captureGeneration) { stop(); return; }
 
   async function publish(producer) {
-    if (sending || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+    if (stopped || sending || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
     sending = true;
     try {
       context.drawImage(video, 0, 0, canvas.width, canvas.height);

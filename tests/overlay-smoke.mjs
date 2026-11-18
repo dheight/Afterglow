@@ -39,8 +39,11 @@ const mock = `
         weatherSearch: { results: [{ name: 'Boardman', admin1: 'Oregon',
           country: 'United States', latitude: 45.84, longitude: -119.7 }] },
         news: [{ id: 10, title: 'Integration test headline', url: 'https://example.com', score: 11, by: 'tester' }],
-        crypto: { bitcoin: { usd: 100000, usd_24h_change: 2.5 },
-          ethereum: { usd: 5000, usd_24h_change: -1 }, solana: { usd: 120, usd_24h_change: 9 } },
+        cryptoMarkets: { provider: 'CoinGecko', universe: 50, rows: [
+          { id: 'bitcoin', name: 'Bitcoin', symbol: 'BTC', rank: 1, price: 100000, change: 2.5 },
+          { id: 'ethereum', name: 'Ethereum', symbol: 'ETH', rank: 2, price: 5000, change: -1 },
+          { id: 'solana', name: 'Solana', symbol: 'SOL', rank: 3, price: 120, change: 9 },
+        ] },
       };
       if (!(type in feeds)) throw new Error('Unexpected API request: ' + type);
       return feeds[type];
@@ -123,8 +126,11 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
   const initial = await evaluate(rect(item));
   const clockColumn = await evaluate(rect(`${item} .clock-content`));
   const clockFace = await evaluate(rect(`${item} .clock-time`));
+  const clockDate = await evaluate(rect(`${item} .clock-date`));
   assert.ok(Math.abs(clockColumn.x + clockColumn.width / 2 - clockFace.x - clockFace.width / 2) < 1);
-  assert.ok(Math.abs(clockColumn.y + clockColumn.height / 2 - clockFace.y - clockFace.height / 2) < 5);
+  const clockBlockTop = Math.min(clockFace.y, clockDate.y);
+  const clockBlockBottom = Math.max(clockFace.y + clockFace.height, clockDate.y + clockDate.height);
+  assert.ok(Math.abs(clockColumn.y + clockColumn.height / 2 - (clockBlockTop + clockBlockBottom) / 2) < 5);
   const [wheelX, wheelY] = await center(`${item} .widget-content`);
   const clockContent = `${item} .widget-content`;
   const zoom = `getComputedStyle(document.querySelector('${clockContent}')).getPropertyValue('--widget-zoom').trim()`;
@@ -148,7 +154,7 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
 
   await click(action(type, 'hide-title'));
   await waitFor(`!${visible(title)}`);
-  const [gripX, gripY] = await center(`${item} .resize-grip`);
+  const [gripX, gripY] = await center(`${item} .resize-grip[data-edge="e"]`);
   await mouse('mouseMoved', gripX, gripY);
   await mouse('mousePressed', gripX, gripY, 1);
   await mouse('mouseMoved', gripX + 55, moved.y + 15, 1);
@@ -163,12 +169,14 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
   await delay(250);
   const resized = await evaluate(rect(item));
   await mouse('mouseMoved', resized.x + 5, resized.y + 17);
-  await delay(4150);
+  await delay(1500);
   assert.equal(await evaluate(visible(title)), false);
-  await waitFor(visible(title), 2000);
+  await waitFor(visible(title), 1000);
   await mouse('mouseMoved', resized.x + 5, resized.y + 62);
+  assert.equal(await evaluate(visible(title)), true);
+  await mouse('mouseMoved', 1200, 700);
   await waitFor(`!${visible(title)}`);
-  console.log('Resize preserved the hidden title bar. Five-second hover remained armed at the widget edge and disarmed below the title.');
+  console.log('Resize preserved the hidden title bar. The two-second peek stayed visible over its widget and hid after leaving it.');
 
   // Enter at the trailing edge, where a button will cover the pointer when it peeks.
   await mouse('mouseMoved', resized.x + resized.width - 19, resized.y + 17);
@@ -176,10 +184,21 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
   await delay(400);
   assert.equal(await evaluate(visible(title)), true);
   await mouse('mouseMoved', resized.x + 5, resized.y + 62);
+  assert.equal(await evaluate(visible(title)), true);
+  await mouse('mouseMoved', 1200, 700);
   await waitFor(`!${visible(title)}`);
   console.log('Title recovery remained visible while the pointer was over a revealed title-bar control.');
 
   const changed = await evaluate(rect(item));
+  const persistedClockState = () => evaluate(`(() => {
+    const saved = JSON.parse(localStorage.getItem('glass-overlay.v1'));
+    const active = saved.layouts.find(layout => layout.id === saved.active);
+    const id = document.querySelector('${item}').dataset.widgetId;
+    const widget = active.widgets.find(candidate => candidate.id === id);
+    return Object.fromEntries(['x', 'y', 'width', 'height', 'zoom', 'locked', 'titleHidden', 'minimized']
+      .map(key => [key, widget[key]]));
+  })()`);
+  const changedWorld = await persistedClockState();
   await click('#layout-add');
   await evaluate('document.querySelector("#layout-name").value = "QA Layout"');
   await click('#layout-submit');
@@ -192,38 +211,72 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
   await waitFor(settled(item));
   const second = await evaluate(rect(item));
   assert.notDeepEqual(second, changed);
-  const movingClock = `document.querySelector('${item}')?.getAnimations()
-    .some(animation => animation.effect.getKeyframes().some(frame => frame.transform?.startsWith('translate(')))`;
-  for (const [tab, from, to] of [
-    ['#layout-tabs button:first-of-type', second, changed],
-    ['#layout-tabs button:last-of-type', changed, second],
-  ]) {
+  const workspaceFrame = await evaluate(rect('#workspace'));
+  for (const tab of ['#layout-tabs button:first-of-type', '#layout-tabs button:last-of-type']) {
     await click(tab);
-    await waitFor(movingClock);
-    const left = Math.min(from.x, to.x) + 2;
-    const right = Math.max(from.x, to.x) - 2;
-    await waitFor(`(() => {
-      const clocks = document.querySelectorAll('${item}');
-      if (clocks.length !== 1) return false;
-      const { x } = clocks[0].getBoundingClientRect();
-      return x > ${left} && x < ${right} && getComputedStyle(clocks[0]).opacity === '1';
-    })()`);
+    await waitFor(`document.querySelector('${tab}[aria-selected="true"]')`);
     await waitFor(settled(item));
-    assert.deepEqual(await evaluate(rect(item)), to);
+    const framing = await evaluate(`(() => {
+      const ws=document.querySelector('#workspace').getBoundingClientRect();
+      const cards=[...document.querySelectorAll('#canvas-scene > .widget')].filter(card=>getComputedStyle(card).display!=='none');
+      const bounds=cards.map(card=>card.getBoundingClientRect());
+      const matrix=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#canvas-scene')).transform);
+      return {scale:matrix.a,workspace:{left:ws.left,top:ws.top,right:ws.right,bottom:ws.bottom,
+          centerX:ws.left+ws.width/2,centerY:ws.top+ws.height/2},
+        cards:bounds.map(card=>({left:card.left,top:card.top,right:card.right,bottom:card.bottom})),
+        bounds:{left:Math.min(...bounds.map(card=>card.left)),top:Math.min(...bounds.map(card=>card.top)),
+          right:Math.max(...bounds.map(card=>card.right)),bottom:Math.max(...bounds.map(card=>card.bottom))}};
+    })()`);
+    assert.ok(framing.scale <= 1, 'Layout selection fits visible cards without enlarging the canvas');
+    assert.ok(framing.cards.length && framing.cards.every(card=>card.left>=framing.workspace.left &&
+      card.top>=framing.workspace.top && card.right<=framing.workspace.right && card.bottom<=framing.workspace.bottom));
+    assert.ok(Math.abs((framing.bounds.left+framing.bounds.right)/2-framing.workspace.centerX)<5);
+    assert.ok(Math.abs((framing.bounds.top+framing.bounds.bottom)/2-framing.workspace.centerY)<5);
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'hidden');
   }
-  console.log('Same-type layout changes moved a single fully opaque widget through intermediate geometry.');
-  await click(action(type, 'minimize'));
+  console.log('Selecting each layout fitted its visible widget cards and hid the active region outline.');
+  await waitFor(settled(item));
+  const preMinimize = await evaluate(`(() => {
+    const card = document.querySelector('${item}');
+    return { ...${rect(item)}, localHeight: card.style.height,
+      cameraTransform: getComputedStyle(document.querySelector('#canvas-scene')).transform };
+  })()`);
+  const clickWidgetActionAfterHover = async actionName => {
+    const selector = action(type, actionName);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const [x, y] = await center(selector);
+      await mouse('mouseMoved', x, y);
+      await delay(120);
+      const hit = await evaluate(`document.elementFromPoint(${x}, ${y})?.closest('[data-widget-action]')?.dataset.widgetAction`);
+      if (hit !== actionName) continue;
+      await mouse('mousePressed', x, y, 1);
+      await mouse('mouseReleased', x, y);
+      return;
+    }
+    assert.fail(`Could not hit ${actionName} after hover settled`);
+  };
+  await clickWidgetActionAfterHover('minimize');
+  await waitFor(`document.querySelector('${item}').classList.contains('minimized')`);
   await waitFor(`${rect(item)}.height < 60`);
-  await click(action(type, 'minimize'));
-  await waitFor(`${rect(item)}.height > 100`);
-  await click(action(type, 'close'));
+  await clickWidgetActionAfterHover('minimize');
+  await waitFor(`!document.querySelector('${item}').classList.contains('minimized')`);
+  await waitFor(settled(item));
+  const restoredFrame = await evaluate(`(() => {
+    const card = document.querySelector('${item}');
+    return { ...${rect(item)}, localHeight: card.style.height,
+      cameraTransform: getComputedStyle(document.querySelector('#canvas-scene')).transform };
+  })()`);
+  assert.equal(restoredFrame.localHeight, preMinimize.localHeight, 'Restore should preserve the widget’s stored height');
+  assert.equal(restoredFrame.cameraTransform, preMinimize.cameraTransform, 'Minimize/restore should not change camera scale or position');
+  assert.ok(Math.abs(restoredFrame.height - preMinimize.height) < 2, 'Settled screen geometry should return to the pre-minimize height');
+  await clickWidgetActionAfterHover('close');
   await waitFor(`!${exists(item)}`);
   console.log('The second layout supported independent widget instances, minimize, restore, and close.');
 
-  for (const feed of ['crypto', 'news']) {
+  for (const [feed, provider] of [['crypto', 'cryptoMarkets'], ['news', 'news']]) {
     await click('#widget-add');
     await click(`[data-add-widget="${feed}"]`);
-    await waitFor(`qaCalls.some(([type]) => type === '${feed}')`);
+    await waitFor(`qaCalls.some(([type]) => type === '${provider}')`);
   }
   await waitFor(`/Integration test headline/.test(document.querySelector('${card('news')}').innerText)`);
   await waitFor(`/Bitcoin/i.test(document.querySelector('${card('crypto')}').innerText)`);
@@ -240,17 +293,42 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
   await waitFor('document.body.style.getPropertyValue("--widget-padding") === "22px"');
   await waitFor('document.body.style.getPropertyValue("--widget-glow") === "27px"');
   const motifs = {
-    nord: 'prism', aqua: 'ripple', synthwave: 'horizon', forest: 'leaf', mountain: 'flake',
-    desert: 'dune', cyber: 'packet', music: 'equalizer', holiday: 'star',
-    everforest: 'spore', cyberpunk: 'glitch', dracula: 'ember',
+    nord: 'scene-aurora', aqua: 'ripple', synthwave: 'seismic-ripple', forest: 'scene-rockfall', mountain: 'flake',
+    desert: 'scene-rockfall', cyber: 'scene-scanner', music: 'scene-mirrorball', holiday: 'scene-garland',
+    everforest: 'leaf', cyberpunk: 'scene-gears', dracula: 'scene-mist',
   };
   for (const [theme, motif] of Object.entries(motifs)) {
-    await click(`button[data-theme="${theme}"]`);
-    await waitFor(`document.body.dataset.theme === "${theme}"`);
-    await waitFor(`document.querySelector('.theme-effect.${motif}')?.getAnimations().length > 0`);
+    await evaluate('window.__qaOriginalRandom = Math.random; Math.random = () => .99');
+    if (theme === 'synthwave') {
+      await evaluate(`(() => {
+        window.__qaOriginalRipple = window.createSeismicRipple;
+        window.__qaSeismicRippleEmitted = false;
+        window.createSeismicRipple = (layer, workspace) => {
+          const ripple = window.__qaOriginalRipple(layer, workspace);
+          const emit = ripple.emit.bind(ripple);
+          ripple.emit = (...args) => {
+            const result = emit(...args);
+            window.__qaSeismicRippleEmitted = Boolean(layer.querySelector('canvas.seismic-ripple'));
+            return result;
+          };
+          return ripple;
+        };
+      })()`);
+    }
+    try {
+      await click(`button[data-theme="${theme}"]`);
+      await waitFor(`document.body.dataset.theme === "${theme}"`);
+      if (theme === 'synthwave') await waitFor('window.__qaSeismicRippleEmitted');
+      else await waitFor(`document.querySelector('.theme-effect.${motif}')?.getAnimations().length > 0`);
+    } finally {
+      if (theme === 'synthwave') {
+        await evaluate('window.createSeismicRipple = window.__qaOriginalRipple; delete window.__qaOriginalRipple; delete window.__qaSeismicRippleEmitted');
+      }
+      await evaluate('Math.random = window.__qaOriginalRandom; delete window.__qaOriginalRandom');
+    }
   }
   await command('Emulation.setEmulatedMedia', { features: [{name: 'prefers-reduced-motion', value: 'reduce'}] });
-  await waitFor(`!document.querySelector('.theme-effect')`);
+  await waitFor(`!document.querySelector('.theme-effect')`, 3500);
   await click('button[data-theme="aqua"]');
   assert.equal(await evaluate(exists('.theme-effect.ripple')), false);
   await command('Emulation.setEmulatedMedia', { features: [] });
@@ -271,7 +349,14 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
   await waitFor('document.querySelector("#media-name").textContent.includes("test-background.mp4")');
   await waitFor('(() => { const video = document.querySelector("#backdrop video"); return video?.autoplay && video.loop && video.muted; })()');
   await evaluate('document.getElementById("shortcut-input").value = "Control+F8"');
-  await click('#shortcut-form button[type="submit"]');
+  await evaluate(`document.querySelector('#shortcut-form button[type="submit"]').scrollIntoView({ block: 'center', inline: 'nearest' })`);
+  const [shortcutX, shortcutY] = await center('#shortcut-form button[type="submit"]');
+  await mouse('mouseMoved', shortcutX, shortcutY);
+  await delay(100);
+  const [shortcutClickX, shortcutClickY] = await center('#shortcut-form button[type="submit"]');
+  await mouse('mouseMoved', shortcutClickX, shortcutClickY);
+  await mouse('mousePressed', shortcutClickX, shortcutClickY, 1);
+  await mouse('mouseReleased', shortcutClickX, shortcutClickY);
   await waitFor('qaCalls.some(([type, shortcut]) => type === "setHotkey" && shortcut === "Control+F8")');
   await click('#settings-close');
 
@@ -286,8 +371,8 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
   await waitFor(visible(item));
   await delay(275);
   assert.equal(await evaluate(`document.querySelector('${notes} textarea').value`), 'Hidden title regression note');
-  const restored = await evaluate(rect(item));
-  assert.deepEqual(restored, changed);
+  const restoredWorld = await persistedClockState();
+  assert.deepEqual(restoredWorld, changedWorld);
   console.log('Layout selection, theme, video background, shortcut, note and original widget geometry survived reload.');
 
   await click('#widget-add');

@@ -9,7 +9,7 @@ const FRAME_CHANNEL = 'room-screen:frame'
 const STARTUP_TIMEOUT_MS = 5000
 const MAX_FRAME_AGE_MS = 750
 
-function createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain, now = Date.now }) {
+function createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain, now = Date.now, reportFailure = () => {} }) {
   let active
   let frameListener
 
@@ -20,7 +20,15 @@ function createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain, now 
     const { window, session } = capture
     ipcMain.removeHandler(FRAME_CHANNEL)
     session.setDisplayMediaRequestHandler(null)
-    if (!window.isDestroyed()) window.destroy()
+    if (!window.isDestroyed()) {
+      const destroy = () => { if (!window.isDestroyed()) window.destroy() }
+      const timeout = setTimeout(destroy, 150)
+      timeout.unref?.()
+      try {
+        Promise.resolve(window.webContents.executeJavaScript('window.stopRoomScreenCapture?.()'))
+          .catch(() => {}).finally(() => { clearTimeout(timeout); destroy() })
+      } catch { clearTimeout(timeout); destroy() }
+    }
   }
 
   function fail(capture) {
@@ -59,7 +67,10 @@ function createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain, now 
       })
       contents.on('will-navigate', (event) => event.preventDefault())
       contents.setWindowOpenHandler(() => ({ action: 'deny' }))
-      contents.once('render-process-gone', () => fail(capture))
+      contents.once('render-process-gone', (_event, details) => {
+        reportFailure('capture-renderer', { reason: details?.reason, exitCode: details?.exitCode, captureMode: method })
+        fail(capture)
+      })
       window.once('closed', () => fail(capture))
       window.loadFile(join(__dirname, 'room-screen.html'))
         .then(() => active === capture && contents.executeJavaScript(
