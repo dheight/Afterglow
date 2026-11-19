@@ -6,9 +6,9 @@ Press **Shift+Tab** to toggle the overlay. Use borderless windowed or windowed g
 
 ## Widgets and layouts
 
-- Reddit Slideshow loads rendered posts from Reddit pages in an isolated, anonymous Electron session. It does not reuse the default browser's Reddit sign-in. The rendered page supplies image and supported video/RedGIFs media and pagination; live Reddit access has not been verified.
+- Reddit Slideshow uses anonymous Reddit JSON Listing requests from the main process. It requests ten posts per batch, follows the source's `after` cursor, and prefetches at the ninth media item. Sparse listings can use up to three bounded page requests to fill a batch. It supports images, galleries, Reddit video fallback URLs, and RedGIFs embeds, with no 25-slide cap. It does not use a hidden BrowserWindow or reuse default-browser sign-in.
 
-- RSS and Reddit Slideshow fetch data only while the widget is actually in view. Hidden overlays, layouts, minimized widgets, and offscreen widgets wait until viewed. Reddit page-load failures are shown in the widget, and loaded slides are retained when a later page fails.
+- RSS and Reddit Slideshow fetch data only while the widget is actually in view. Hidden overlays, layouts, minimized widgets, and offscreen widgets wait until viewed. Reddit listing errors are shown in the widget, and loaded slides are retained when a later page fails. Live Reddit access through the local Electron app remains unverified: Electron startup hit an AppContainer ACL fatal even after the scoped ACL grant.
 
 MPC-HC/SVP crash diagnosis remains pending. Progress and verification are tracked in `state.md`.
 
@@ -36,6 +36,7 @@ MPC-HC/SVP crash diagnosis remains pending. Progress and verification are tracke
 - Widgets move and resize freely under the pointer, then snap to a 16-pixel grid on release. Hold **Shift** as you release to bypass snapping, or turn it off in **Settings → Widgets**.
 - Drop one title bar onto another to make a tabbed group. Drag a tab away from its group to pull it out. Layouts store groups, widget settings, sizes, positions, and widget zoom independently. LIFX Room Studio shares its room and lighting settings across layouts.
 - Hold the pointer over the original title-bar strip for two seconds to reveal it. Resizing suppresses the hover timer. To recover every title bar in a layout manually, use **Settings → Widgets → Restore all title bars in this layout**. Hold **Ctrl** while scrolling over widget content to zoom it.
+- Hold **Backquote** and scroll over a widget to adjust its opacity; scroll over empty canvas to adjust the overlay background opacity. Hidden title bars briefly peek after a two-second hover over their reveal strip.
 - **Ctrl+middle-click** or **Alt+middle-click** on a widget or empty canvas centers the layout's widget cards at 100%, shrinking only when needed to fit every card. **Ctrl+left-click** fits a widget. **Ctrl+right-click** returns from widget focus to the layout, then opens the all-layout overview on the next use. **Fit All** opens that overview directly. The active layout outline is hidden while focusing its cards.
 - Hold **Left Alt** and scroll to zoom the entire canvas around the cursor. Hold the middle mouse button or both primary mouse buttons and drag to pan. The current camera framing is saved, while selecting a layout tab centers that layout's cards. Click the zoom percentage to reset the canvas view.
 - Use the top bar's **+** and **−** to add or delete layouts. A widget type present in both layouts moves to its new layout position. Closing and re-adding a widget restores its saved settings for that layout.
@@ -79,7 +80,7 @@ In **Settings → Connections**, enter your Home Assistant server URL and a long
 | NZBGet | `10.0.0.231:6789` | Queue, progress, recent downloads, and local NZB file submission up to 8 MiB |
 | Network | This PC | Devices observed by this PC and TCP reachability for pinned services |
 
-Open **Settings → Connections** to change service ports or enter credentials. The Connection settings button on a widget jumps to its setup. Arr additions use an existing quality profile and root folder. Lidarr also supports selecting a metadata profile. If the OS secure store is unavailable, credentials last for the current app session. Local services on the specified hosts use HTTP. For Immich, use a key with `asset.upload` for uploads and an admin key with `server.statistics` for library totals.
+Open **Settings → Connections** to change service ports or enter credentials. The Connection settings button on a widget jumps to its setup. Arr additions use an existing quality profile and root folder. Lidarr also supports selecting a metadata profile. If the OS secure store is unavailable, credentials last for the current app session. Local services on the specified hosts use HTTP. A service HTTP 401/403 means the remote service rejected its configured credential or permissions; Afterglow backs off repeat loads and the widget's **Refresh** action requests a fresh attempt. This reports the remote response and does not repair or change credentials. For Immich, use a key with `asset.upload` for uploads and an admin key with `server.statistics` for library totals.
 
 ## Direct smart-home controls and live feeds
 
@@ -88,7 +89,7 @@ Open **Settings → Connections** to change service ports or enter credentials. 
 - **Network** groups IPv4 and IPv6 neighbor observations by device. The list depends on what the PC has seen and can contain cached entries. The router's client list can include more devices.
 - **Air Quality**, **Weather Alerts**, **Earthquakes**, **GitHub Status**, and **Release Watch** are available under **Live feeds** in the searchable widget library. Air quality and U.S. weather alerts use the layout's Weather location, with Boardman as the default. AQI is modeled by Open-Meteo and CAMS.
 - Add separate RSS widgets for Ars Technica, BBC World, The Verge, and This Week in Videogames from **RSS feeds** in the widget picker. Articles show thumbnails where their feeds provide supported images.
-- **Reddit Slideshow** reads rendered posts from `r/subreddit` or `u/username`, with adjustable timing, pagination, and keyboard navigation. Its isolated Electron session is anonymous and cannot reuse a sign-in from your default browser, so sign-in and age-restricted feeds may not load. **Open in Presentation Mode** separately opens Reddit in your default browser, where the installed extension can use that browser's session. Live page access has not been verified. [Presentation Mode for Reddit](https://addons.mozilla.org/en-US/firefox/addon/presentation-mode-for-reddit/)
+- **Reddit Slideshow** reads public listings from `r/subreddit`, combined sources such as `r/news+games`, or `u/username`, with adjustable timing, ten-post batches, cursor pagination, and keyboard navigation. The anonymous request cannot use your default-browser sign-in, so sign-in-only and age-restricted feeds may fail. **Open in Presentation Mode** separately opens Reddit in your default browser, where the installed extension can use that browser's session. Local Electron/Reddit access remains unverified because this environment's Electron startup hit an AppContainer ACL fatal. [Presentation Mode for Reddit](https://addons.mozilla.org/en-US/firefox/addon/presentation-mode-for-reddit/)
 
 ## Version 1.3.0
 

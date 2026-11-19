@@ -58,6 +58,12 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   const sendMouse = (type, x, y, button, buttons) => command('Input.dispatchMouseEvent', {
     type, x, y, button, buttons, clickCount: type === 'mouseMoved' ? 0 : 1,
   });
+  const backquote = type => command('Input.dispatchKeyEvent', {
+    type, key: '`', code: 'Backquote', windowsVirtualKeyCode: 192,
+  });
+  const wheelAt = (x, y, deltaY) => command('Input.dispatchMouseEvent', {
+    type: 'mouseWheel', x, y, deltaX: 0, deltaY, modifiers: 0,
+  });
   const key = (type, code) => command('Input.dispatchKeyEvent', {
     type, key: 'Alt', code, location: code === 'AltLeft' ? 1 : 2,
     windowsVirtualKeyCode: 18, modifiers: type === 'keyUp' ? 0 : 1,
@@ -186,6 +192,13 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   assert.equal(await evaluate(`document.querySelector('${content}').style.getPropertyValue('--widget-zoom')`), '1.5',
     'Widget focus must preserve its independent content zoom');
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'hidden');
+  await sendMouse('mousePressed', blankCanvasPoint[0], blankCanvasPoint[1], 'middle', 4);
+  await sendMouse('mouseMoved', blankCanvasPoint[0] - 55, blankCanvasPoint[1] - 25, 'none', 4);
+  await sendMouse('mouseReleased', blankCanvasPoint[0] - 55, blankCanvasPoint[1] - 25, 'middle', 0);
+  await click('#canvas-reset');
+  assert.deepEqual(await evaluate(cameraView), focusedMainView, 'Titlebar percentage recenters widget focus');
+  assert.deepEqual(await worldGeometry(), geometryBeforeLayoutFit);
+  assert.equal(await evaluate(`document.querySelector('${content}').style.getPropertyValue('--widget-zoom')`), '1.5');
   await ctrlClick(...blankCanvasPoint, 'right', 2);
   await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'layout'`);
   assert.ok((await evaluate(cameraView)).scale <= 1, 'Ctrl-right from widget focus must fit layout contents at scale <= 1');
@@ -197,6 +210,12 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   near((fittedLayout.bounds.top + fittedLayout.bounds.bottom) / 2, fittedLayout.workspace.centerY,
     'Ctrl-right layout fit centers visible cards vertically');
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'hidden');
+  const layoutFitView = await evaluate(cameraView);
+  await sendMouse('mousePressed', blankCanvasPoint[0], blankCanvasPoint[1], 'middle', 4);
+  await sendMouse('mouseMoved', blankCanvasPoint[0] + 47, blankCanvasPoint[1] - 31, 'none', 4);
+  await sendMouse('mouseReleased', blankCanvasPoint[0] + 47, blankCanvasPoint[1] - 31, 'middle', 0);
+  await click('#canvas-reset');
+  assert.deepEqual(await evaluate(cameraView), layoutFitView, 'Titlebar percentage recenters layout focus');
   await ctrlClick(...blankCanvasPoint, 'right', 2);
   await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'overview'`);
   const overviewRegionRects = await evaluate(`Array.from(document.querySelectorAll('.layout-region'), region => region.getBoundingClientRect().toJSON())`);
@@ -204,6 +223,11 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
     region.right <= workspace.x + workspace.width && region.bottom <= workspace.y + workspace.height),
     'Ctrl-right from layout focus must show every layout region in the overview');
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'visible');
+  await sendMouse('mousePressed', blankCanvasPoint[0], blankCanvasPoint[1], 'middle', 4);
+  await sendMouse('mouseMoved', blankCanvasPoint[0] - 38, blankCanvasPoint[1] + 41, 'none', 4);
+  await sendMouse('mouseReleased', blankCanvasPoint[0] - 38, blankCanvasPoint[1] + 41, 'middle', 0);
+  await click('#canvas-reset');
+  assert.deepEqual(await evaluate(cameraView), overviewView, 'Titlebar percentage recenters the all-layout overview');
   await click('#canvas-fit-all');
   await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'overview'`);
   assert.deepEqual(await evaluate(cameraView), overviewView, 'Fit All retains its all-layout overview framing');
@@ -253,13 +277,69 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
     input.value = 'Keep this after closing';
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
+  const stored = () => evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1'))`);
+  const backgroundBefore = (await stored()).background.opacity;
+  const noteOpacityBefore = (await stored()).layouts.find(entry => entry.id === 'default').widgets
+    .find(widget => widget.type === 'notes').opacity;
+  const [noteX, noteY] = await center(notes);
+  await click(notes + ' textarea');
+  await backquote('rawKeyDown');
+  assert.equal(await evaluate(`document.body.classList.contains('adjusting-opacity')`), false,
+    'Editable fields must ignore the Backquote opacity modifier');
+  await wheelAt(noteX, noteY, -100);
+  assert.equal((await stored()).layouts.find(entry => entry.id === 'default').widgets
+    .find(widget => widget.type === 'notes').opacity, noteOpacityBefore,
+    'Wheel over an editable field must not change widget opacity');
+  assert.equal((await stored()).background.opacity, backgroundBefore,
+    'Wheel over an editable field must not change background opacity');
+  await backquote('keyUp');
+
+  await evaluate('document.activeElement.blur()');
+  const [noteTitleX, noteTitleY] = await center(notes + ' .widget-titlebar');
+  await backquote('rawKeyDown');
+  await waitFor(`document.body.classList.contains('adjusting-opacity')`);
+  await wheelAt(noteTitleX, noteTitleY, 1900);
+  await waitFor(`document.querySelector('${notes}').style.getPropertyValue('--widget-opacity') === '0.05'`);
+  assert.equal((await stored()).layouts.find(entry => entry.id === 'default').widgets
+    .find(widget => widget.type === 'notes').opacity, 5, 'Widget opacity uses 5% steps and persists in layout state');
+  await delay(220);
+  assert.ok(Math.abs(Number(await evaluate(`getComputedStyle(document.querySelector('${notes}')).opacity`)) - 0.05) < .01,
+    'Hover must not force 100% opacity while Backquote is held');
+  await backquote('keyUp');
+  await delay(220);
+  assert.equal(await evaluate(`getComputedStyle(document.querySelector('${notes}')).opacity`), '1',
+    'Hover temporarily raises widget opacity when Backquote is released');
+  const workspaceBeforeOpacityMove = await evaluate(rect('#workspace'));
+  await mouse('mouseMoved', workspaceBeforeOpacityMove.x + workspaceBeforeOpacityMove.width - 3,
+    workspaceBeforeOpacityMove.y + workspaceBeforeOpacityMove.height - 3);
+  await delay(220);
+  assert.ok(Math.abs(Number(await evaluate(`getComputedStyle(document.querySelector('${notes}')).opacity`)) - 0.05) < .01,
+    'Leaving the widget restores its saved opacity');
+
+  const backgroundPoint = await evaluate(`(() => { const ws=document.querySelector('#workspace').getBoundingClientRect(); return [ws.right-8,ws.bottom-8]; })()`);
+  await backquote('rawKeyDown');
+  await wheelAt(...backgroundPoint, -100);
+  await waitFor(`JSON.parse(localStorage.getItem('glass-overlay.v1')).background.opacity === ${backgroundBefore + 5}`);
+  await wheelAt(...backgroundPoint, -10000);
+  await waitFor(`JSON.parse(localStorage.getItem('glass-overlay.v1')).background.opacity === 100`);
+  await wheelAt(...backgroundPoint, 10000);
+  await waitFor(`JSON.parse(localStorage.getItem('glass-overlay.v1')).background.opacity === 0`);
+  await backquote('keyUp');
+  await click('#settings-open');
+  await evaluate(`(() => { const input=document.querySelector('#background-opacity'); input.value=${backgroundBefore + 5}; input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  await click('#settings-close');
+
   await click(notes + ' [data-widget-action="close"]');
   await waitFor(`!document.querySelector('${notes}')`);
   await command('Page.reload');
   await waitFor(`document.querySelector('${clock}') && !document.querySelector('${notes}')`);
+  assert.equal((await stored()).background.opacity, backgroundBefore + 5,
+    'Background opacity survives app reload');
   await click('#widget-add');
   await click('[data-add-widget="notes"]');
   await waitFor(`document.querySelector('${notes} textarea')?.value === 'Keep this after closing'`);
+  assert.equal(await evaluate(`document.querySelector('${notes}').style.getPropertyValue('--widget-opacity')`), '0.05',
+    'Closing and re-adding a widget must preserve its selected opacity');
   console.log('Ctrl-click on a title-bar control fit the widget, Ctrl-right-click fit the layout, and closed Notes settings survived reload and re-add.');
 
   await click('#layout-add');
@@ -314,6 +394,22 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
     'Ctrl-right from overview should return to the selected layout region, not stale widget focus');
   assert.notDeepEqual(switchedOverview, qaRegionView);
   console.log('Layout framing round-tripped through widget focus; tab selection cleared stale camera state and Ctrl-right toggled overview/layout.');
+  await fitAll();
+  const inactiveBlank = await evaluate(`(() => {
+    const region=document.querySelector('.layout-region:not(.active)');
+    const bounds=region.getBoundingClientRect();
+    for(let y=bounds.top+12;y<bounds.bottom-12;y+=12) for(let x=bounds.left+12;x<bounds.right-12;x+=12) {
+      if(document.elementFromPoint(x,y)===region) return {x,y,id:region.dataset.layoutId};
+    }
+    return null;
+  })()`);
+  assert.ok(inactiveBlank, 'Overview exposes clickable blank space in an inactive layout region');
+  await ctrlClick(inactiveBlank.x, inactiveBlank.y, 'left', 1);
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'layout' &&
+    document.querySelector('.layout-region.active').dataset.layoutId === ${JSON.stringify(inactiveBlank.id)}`);
+  assert.equal((await stored()).active, inactiveBlank.id, 'Ctrl-clicking an inactive region activates that layout');
+  await click('#layout-tabs button:last-of-type');
+  await waitFor(`document.querySelector('#layout-tabs button:last-of-type').getAttribute('aria-selected') === 'true'`);
   await fitAll();
   const [stopwatchX, stopwatchY] = await center(stopwatch + ' .widget-titlebar .title');
   const [mainX, mainY] = await center(mainRegion);

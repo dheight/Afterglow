@@ -218,9 +218,11 @@ window.AfterglowLocalWidgets = (() => {
     let interval;
     let busy = false;
     let repeat = false;
+    let repeatOptions;
     const sync = async (type, refresh, options) => {
       if (busy) {
         repeat = true;
+        if (options?.refresh) repeatOptions = options;
         return;
       }
       busy = true;
@@ -235,7 +237,9 @@ window.AfterglowLocalWidgets = (() => {
         busy = false;
         if (repeat && root.isConnected) {
           repeat = false;
-          void sync(type, refresh);
+          const options = repeatOptions;
+          repeatOptions = undefined;
+          void sync(type, refresh, options);
         }
       }
     };
@@ -265,7 +269,7 @@ window.AfterglowLocalWidgets = (() => {
     if (type === 'wled' || type === 'shelly') {
       const values = node('div', 'network-data');
       const tools = node('div', 'local-tools');
-      tools.append(action('Refresh', () => load()), action('Connection settings', () => openConnections?.(type)));
+      tools.append(action('Refresh', () => load({ refresh: true })), action('Connection settings', () => openConnections?.(type)));
       root.append(tools, status, values);
       const wled = type === 'wled';
       async function send(control, patch) {
@@ -704,7 +708,7 @@ window.AfterglowLocalWidgets = (() => {
         event.preventDefault();
         if (await set([...devices, { name: name.value.trim(), address: address.value.trim(), port: +port.value }])) pinForm.reset();
       });
-      root.append(action('Refresh devices', () => load()), data, pinForm, status);
+      root.append(action('Refresh devices', () => load({ refresh: true })), data, pinForm, status);
       const load = start(type, (payload) => {
         devices = payload.devices || [];
         const neighbors = new Map();
@@ -758,7 +762,7 @@ window.AfterglowLocalWidgets = (() => {
     const info = node('div', 'service-info');
     const tools = node('div', 'local-tools');
     const handoff = { immich: 'Open Immich to upload', pihole: 'Manage domains in Pi-hole', nzbget: 'Open NZBGet to add' };
-    tools.append(action('Refresh', () => load()), action(handoff[type] || 'Open web app', async () => {
+    tools.append(action('Refresh', () => load({ refresh: true })), action(handoff[type] || 'Open web app', async () => {
       try { await api.openLocalService(type); } catch (error) { status.textContent = errorText(error); }
     }));
     tools.append(action('Connection settings', () => openConnections?.(type)));

@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('overlayAPI', {
   fetchWidget: async (type, args) => {
     const result = await ipcRenderer.invoke('overlay:widget-data', type, args)
     if (typeof result?.feedError === 'string') throw new Error(result.feedError)
+    if (typeof result?.localServiceError === 'string') throw new Error(result.localServiceError)
     return result
   },
   controlDesktopPlayback: (player, action) => ipcRenderer.invoke('overlay:desktop-playback', player, action),

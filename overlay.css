@@ -42,6 +42,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 #empty p { margin:0 0 18px; color:var(--muted); }
 kbd { padding:2px 6px; border:1px solid var(--line); border-radius:4px; color:var(--ink); }
 .widget { position:absolute; display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--line); border-radius:15px; background:color-mix(in srgb,var(--surface) 96%,transparent); box-shadow:0 12px 32px #0003,0 0 var(--widget-glow,0px) color-mix(in srgb,var(--accent) 34%,transparent); opacity:1; transform:translateY(0) scale(1); transition:opacity 180ms ease, transform 220ms ease, box-shadow 160ms ease,border-color 160ms ease; }
+.widget { opacity:var(--widget-opacity,1); }
+body:not(.adjusting-opacity) .widget:hover:not(.entering):not(.leaving) { opacity:1; }
 .widget.entering,.widget.leaving { opacity:0; transform:translateY(8px) scale(.975); pointer-events:none; }
 .widget.dragging { box-shadow:0 20px 42px #0008; border-color:var(--accent); transform:scale(1.014); transition:transform 140ms ease,box-shadow 140ms ease,border-color 140ms ease; }
 .widget.resizing { transition:none; }
@@ -182,6 +184,7 @@ body { grid-template-rows:34px minmax(0,1fr); }
 #canvas-scene .widget.entering,#canvas-scene .widget.leaving { pointer-events:none; }
 .layout-region { position:absolute; z-index:0; pointer-events:none; border:1px dashed color-mix(in srgb,var(--accent) 54%,var(--line)); border-radius:14px; background:color-mix(in srgb,var(--surface) 16%,transparent); }
 .layout-region.active { border-style:solid; border-color:color-mix(in srgb,var(--accent) 78%,var(--line)); background:color-mix(in srgb,var(--surface) 28%,transparent); }
+#canvas-scene[data-focus="overview"] .layout-region:not(.active) { pointer-events:auto; }
 #canvas-scene:not([data-focus="overview"]) .layout-region.active { visibility:hidden; }
 .layout-region.drop-target { border:2px solid var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); box-shadow:0 0 28px color-mix(in srgb,var(--accent) 25%,transparent); }
 .layout-region-header { position:absolute; top:-38px; left:8px; max-width:calc(100% - 16px); padding:5px 11px; overflow:hidden; border:1px solid var(--line); border-radius:7px; background:color-mix(in srgb,var(--shade) 92%,transparent); color:var(--ink); font-size:12px; font-weight:700; text-overflow:ellipsis; white-space:nowrap; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; }

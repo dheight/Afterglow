@@ -176,6 +176,7 @@ window.AfterglowMapFeeds = (() => {
     let loading = false;
     let nextPage;
     let nextPageAt = 0;
+    let nextPrefetchIndex = 8;
     const visitedPages = new Set();
     let playing = true;
     let nextSlideAt = 0;
@@ -233,6 +234,9 @@ window.AfterglowMapFeeds = (() => {
       if (slides.length < 2) return;
       index = (index + direction + slides.length) % slides.length;
       show();
+      if (direction > 0 && index >= nextPrefetchIndex && nextPage && Date.now() >= nextPageAt && !loading) {
+        void load(nextPage);
+      }
     }
 
     async function load(after) {
@@ -243,7 +247,7 @@ window.AfterglowMapFeeds = (() => {
         return;
       }
       const id = ++request;
-      const startingIndex = index;
+      const previousSlideCount = slides.length;
       loading = true;
       const feed = state.redditSource || 'r/EarthPorn';
       if (!slides.length) status.textContent = 'Loading Reddit feed...';
@@ -265,10 +269,16 @@ window.AfterglowMapFeeds = (() => {
         });
         const wasEmpty = !slides.length;
         slides = slides.concat(additions);
+        nextPageAt = 0;
+        if (after) nextPrefetchIndex = Math.max(0, Math.min(previousSlideCount + 8, slides.length - 2));
+        else nextPrefetchIndex = Math.max(0, Math.min(8, slides.length - 2));
         status.textContent = slides.length ? '' : 'The Reddit page rendered no supported image or video posts.';
-        if (wasEmpty || after) {
-          if (after && additions.length && index === startingIndex && isWidgetViewed(root) && !wasEmpty) index++;
+        if (wasEmpty) {
           show();
+        } else if (after) {
+          previous.disabled = slides.length < 2;
+          next.disabled = slides.length < 2 && !nextPage;
+          position.textContent = (index + 1) + ' / ' + slides.length;
         } else position.textContent = (index + 1) + ' / ' + slides.length;
       } catch (reason) {
         if (id === request) {
@@ -287,6 +297,7 @@ window.AfterglowMapFeeds = (() => {
         index = 0;
         nextPage = undefined;
         nextPageAt = 0;
+        nextPrefetchIndex = 8;
         visitedPages.clear();
       }
       state.redditSource = feed;

@@ -2,7 +2,6 @@ const { createFileBrowser } = require('./file-browser-data.cjs')
 const { createAirTraffic } = require('./air-traffic-data.cjs')
 const { fetchSpace } = require('./space-data.cjs')
 const { fetchMapFeed } = require('./map-feed-data.cjs')
-const { createRedditPageLoader } = require('./reddit-page-loader.cjs')
 const { controlDesktopPlayback, musicBeeNowPlaying } = require('./desktop-playback.cjs')
 const { readVolumeMixer } = require('./volume-mixer.cjs')
 const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, safeStorage, screen, session, shell, Tray } = require('electron')
@@ -50,7 +49,6 @@ const settingsFile = join(app.getPath('userData'), 'overlay-settings.json')
 let settings = { shortcut: DEFAULT_HOTKEY, media: {}, weather: {} }
 let activeHotkey
 let overlayWindow
-let redditPageLoader
 const pendingWidgetPopouts = new Map()
 let tray
 let pickingLanFile = false
@@ -534,7 +532,7 @@ async function fetchWidget(type, args) {
   if (type === 'spaceIss' || type === 'spaceLaunches' || type === 'spaceCatalog') return fetchSpace(type, args, { jsonFetch, apiResult })
   if (type === 'rss' || type === 'redditSlideshow' || type === 'weathermap') {
     try {
-      return await fetchMapFeed(type, args, { fetch: (...params) => net.fetch(...params), jsonFetch, apiResult, redditPageLoader })
+      return await fetchMapFeed(type, args, { fetch: (...params) => net.fetch(...params), jsonFetch, apiResult })
     } catch (error) {
       return { feedError: String(error?.message || 'Feed unavailable.') }
     }
@@ -549,7 +547,13 @@ async function fetchWidget(type, args) {
   }
   if (lanControls.has(type)) return lanControls.load(type)
   if (publicWidgetTypes.includes(type)) return fetchPublicWidget(type, args, { jsonFetch, apiResult })
-  if (local.has(type)) return local.load(type)
+  if (local.has(type)) {
+    try {
+      return await local.load(type, { refresh: args?.refresh === true })
+    } catch (error) {
+      return { localServiceError: String(error?.message || 'Local service unavailable.') }
+    }
+  }
   if (type === 'calendar') return calendar.events()
   if (type === 'systemVitals') {
     return apiResult(type, 1000, async () => {
@@ -676,7 +680,6 @@ else {
     globalShortcut.unregisterAll()
   })
   app.whenReady().then(async () => {
-    redditPageLoader = createRedditPageLoader({ BrowserWindow, session: session.fromPartition('reddit-page') })
     loadSettings()
     await calendar.load()
     protocol.handle('overlay-media', serveMedia)

@@ -45,6 +45,8 @@ let backdropKey = '';
 let pointerPosition;
 let cameraSaveTimer;
 let canvasFocus = 'layout';
+let backquoteHeld = false;
+let focusedWidgetId;
 let roomContent;
 let roomParking;
 const camera = window.createAfterglowCanvas(workspace, scene, $('canvas-reset'), () => {
@@ -62,7 +64,7 @@ function createWidget(type, index) {
   return {
     id: uid(), type, x: 24 + index * 30, y: 24 + index * 28,
     width: definition.width, height: definition.height,
-    titleHidden: false, locked: false, minimized: false, zoom: 1, note: '', location: { ...boardman },
+    titleHidden: false, locked: false, minimized: false, zoom: 1, opacity: 100, note: '', location: { ...boardman },
   };
 }
 
@@ -286,6 +288,18 @@ function layout() { return state.layouts.find((entry) => entry.id === state.acti
 
 workspace.addEventListener('afterglow-canvas-shortcut', (event) => {
   const { action, widgetId } = event.detail || {};
+  if (action === 'focus-layout') {
+    const target = state.layouts.find(entry => entry.id === event.detail.layoutId);
+    if (target) activateLayout(target.id);
+    return;
+  }
+  if (action === 'reset-view') {
+    const target = layout().widgets.find(entry => entry.id === focusedWidgetId);
+    if (canvasFocus === 'overview') fitAllLayouts();
+    else if (canvasFocus === 'widget' && target) camera.fitBounds(geometry(target));
+    else fitLayoutContents();
+    return;
+  }
   if (action === 'reset-canvas') {
     fitLayoutContents();
     return;
@@ -303,6 +317,7 @@ workspace.addEventListener('afterglow-canvas-shortcut', (event) => {
     const widget = layout().widgets.find((entry) => entry.id === widgetId);
     if (widget) {
       canvasFocus = 'widget';
+      focusedWidgetId = widget.id;
       scene.dataset.focus = canvasFocus;
       camera.fitBounds(geometry(widget));
     }
@@ -504,12 +519,37 @@ function geometry(widget) {
 }
 
 function applyGeometry(card, widget) {
+  card.style.setProperty('--widget-opacity', String(clamp(Number.isFinite(widget.opacity) ? widget.opacity : 100, 0, 100) / 100));
   const { x, y, width, height } = geometry(widget);
   card.style.left = `${x}px`;
   card.style.top = `${y}px`;
   card.style.width = `${width}px`;
   card.style.height = `${height}px`;
 }
+
+function setBackquoteHeld(held) {
+  backquoteHeld = held;
+  document.body.classList.toggle('adjusting-opacity', held);
+}
+window.addEventListener('keydown', event => {
+  if (event.code === 'Backquote' && !event.target.closest('input,select,textarea,[contenteditable="true"]')) setBackquoteHeld(true);
+});
+window.addEventListener('keyup', event => { if (event.code === 'Backquote') setBackquoteHeld(false); });
+window.addEventListener('blur', () => setBackquoteHeld(false));
+workspace.addEventListener('wheel', event => {
+  if (!backquoteHeld || !event.deltaY || event.target.closest('input,select,textarea,[contenteditable="true"]')) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const divisor = event.deltaMode === 1 ? 3 : event.deltaMode === 2 ? 1 : 100;
+  const change = (event.deltaY < 0 ? 5 : -5) * Math.max(1, Math.round(Math.abs(event.deltaY) / divisor));
+  const card = event.target.closest('.widget');
+  const widget = card && !card.hidden && !card.inert && layout().widgets.find(entry => entry.id === card.dataset.widgetId);
+  if (widget) {
+    widget.opacity = clamp((Number.isFinite(widget.opacity) ? widget.opacity : 100) + change, 0, 100);
+    card.style.setProperty('--widget-opacity', String(widget.opacity / 100));
+    save();
+  } else updateBackground({ opacity: clamp(state.background.opacity + change, 0, 100) });
+}, { capture: true, passive: false });
 
 function clearPeek(card) {
   card.titleEnteredAt = undefined;

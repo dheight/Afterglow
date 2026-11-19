@@ -117,6 +117,7 @@ function createLocalServices({ safeStorage, fetch, readConfig, writeConfig, prob
   }
 
   async function setConfig({ id, port, secret, username, address } = {}) {
+    if (typeof secret === 'string') secret = secret.trim()
     if (!Object.hasOwn(services, id)) throw new Error('Unknown local service.')
     if (!portValid(port)) throw new Error('Enter a port from 1 to 65535.')
     const supplied = secret !== undefined
@@ -150,6 +151,7 @@ function createLocalServices({ safeStorage, fetch, readConfig, writeConfig, prob
       else if (secret) decryptedSecrets.set(id, secret)
     }
     cached.delete(id)
+    loadFailures.delete(id)
     arrHistoryCache.delete(id)
     versions.delete(id)
     for (const [key, candidate] of candidates) if (candidate.id === id) candidates.delete(key)
@@ -708,9 +710,11 @@ function createLocalServices({ safeStorage, fetch, readConfig, writeConfig, prob
     return id === 'network' || Object.hasOwn(services, id)
   }
 
-  function load(id) {
+  const loadFailures = new Map()
+
+  function load(id, { refresh = false } = {}) {
     const prior = cached.get(id)
-    if (prior?.expires > Date.now()) return prior.promise
+    if (prior?.pending || (!refresh && prior?.expires > Date.now())) return prior.promise
     const loadCurrent = async () => {
       if (id === 'network') return loadNetwork()
       if (!has(id)) throw new Error('Unknown local service.')
@@ -722,11 +726,25 @@ function createLocalServices({ safeStorage, fetch, readConfig, writeConfig, prob
       if (id === 'jellyfin') return loadJellyfin(port, secret)
       return id === 'immich' ? loadImmich(port, secret) : loadArr(id, port, secret)
     }
-    const promise = loadCurrent().catch((error) => {
-      if (cached.get(id)?.promise === promise) cached.delete(id)
+    const entry = { pending: true }
+    const promise = loadCurrent().then(result => {
+      if (cached.get(id) === entry) {
+        loadFailures.delete(id)
+        entry.pending = false
+        entry.expires = Date.now() + (id === 'network' ? 30000 : 8000)
+      }
+      return result
+    }).catch((error) => {
+      if (cached.get(id) === entry) {
+        const failures = (loadFailures.get(id) || 0) + 1
+        loadFailures.set(id, failures)
+        entry.pending = false
+        entry.expires = Date.now() + Math.min(120000, 30000 * 2 ** Math.min(failures - 1, 2))
+      }
       throw error
     })
-    cached.set(id, { promise, expires: Date.now() + (id === 'network' ? 30000 : 8000) })
+    entry.promise = promise
+    cached.set(id, entry)
     return promise
   }
 

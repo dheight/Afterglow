@@ -19,6 +19,8 @@ let clockOffset = 0;
 let weatherTemperature = 73;
 let chromiumOnline = true;
 let directOnline = true;
+let localServiceStatus = 401;
+let localServiceNetworkFailure = false;
 const browserFetch = async (url, options) => {
   requestedUrls.push({ url: String(url), transport: 'Chromium', options });
   if (String(url).startsWith('https://api.steampowered.com/')) {
@@ -30,6 +32,10 @@ const browserFetch = async (url, options) => {
 };
 const directFetch = async (url, options) => {
   requestedUrls.push({ url: String(url), transport: 'direct', options });
+  if (String(url).startsWith('http://192.168.1.20:8096/')) {
+    if (localServiceNetworkFailure) throw new TypeError('connection refused');
+    return new Response(null, { status: localServiceStatus });
+  }
   if (!directOnline) throw new TypeError('fetch failed');
   return forecast();
 };
@@ -283,6 +289,18 @@ try {
   assert.equal(steam[0].title, 'QA Steam headline');
   assert.equal(steam[0].url, 'https://store.steampowered.com/news/');
   assert.equal(new URL(requestedUrls.at(-1).url).searchParams.get('appid'), '440');
+
+  await invoke('local-services-set', { id: 'jellyfin', address: '192.168.1.20', port: 8096, secret: 'apitoken' });
+  const rejectedCredential = await invoke('widget-data', 'jellyfin');
+  assert.equal(rejectedCredential.localServiceError, 'Jellyfin rejected the credential or its permissions.',
+    'local authentication failures return structured IPC data instead of rejecting the handler');
+  assert.deepEqual(Object.keys(rejectedCredential), ['localServiceError']);
+  localServiceNetworkFailure = true;
+  const unavailableService = await invoke('widget-data', 'jellyfin', { refresh: true });
+  assert.match(unavailableService.localServiceError, /Jellyfin did not respond at 192\.168\.1\.20:8096/,
+    'network failures preserve their distinct actionable message in structured IPC data');
+  assert.equal(typeof unavailableService.localServiceError, 'string');
+  console.log('Local-service HTTP authentication and network failures returned structured IPC errors without handler rejection.');
 
   assert.throws(() => invoke('open-story', 'javascript:alert(1)'), /Invalid Hacker News story ID/);
   invoke('open-story', 123);

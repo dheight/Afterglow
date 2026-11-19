@@ -4,7 +4,11 @@ The project is a Windows-first Electron desktop overlay. The default toggle is S
 
 ## Active TODO queue
 
-Reddit Slideshow now loads rendered subreddit or user pages through a hidden Electron BrowserWindow in an isolated anonymous session. It parses rendered post media and pagination, only fetches while viewed, and displays actual page-load errors verbatim. It cannot reuse the default browser's sign-in; signed-in and age-restricted access remains deferred. **Open in Presentation Mode** hands off separately to the default browser. Live Reddit page access remains unverified.
+Reddit Slideshow now uses anonymous main-process JSON Listing requests for validated subreddit or user sources. It requests ten posts per batch, follows the same-source `after` cursor, and uses at most three bounded listing pages to fill sparse media batches. The renderer prefetches at the ninth media item, appends unseen slides without moving the current item, and has no 25-slide cap. There is no hidden Reddit BrowserWindow. It cannot reuse default-browser sign-in; signed-in and age-restricted sources remain deferred. **Open in Presentation Mode** separately hands off to the default browser. Live local Electron/Reddit access remains unverified: Electron startup hit an AppContainer ACL fatal even after the user-approved scoped grant.
+
+Hold **Backquote** and scroll to change the hovered widget's opacity, or the overlay background opacity when over empty canvas. Hidden title bars peek after a two-second hover over their reveal strip.
+
+Local-service HTTP 401/403 errors mean the remote service rejected the configured credential or its permissions. Repeated loads back off; **Refresh** bypasses the cached failure for a manual attempt. Credentials and remote service configuration were not changed or verified by this status update.
 
 Layout tabs and Ctrl/Alt+middle-click center the active layout's widget cards, capped at 100% and shrinking for oversized content. Ctrl+right-click exits widget focus to the layout, then opens the overview. The current camera framing is saved.
 
@@ -34,9 +38,9 @@ Room Studio now includes four additional spatial effects and six color themes. T
 | 10 | Investigate MPC-HC 32-bit with SVP and GPU-related crashes | Capture cleanup and bounded diagnostics implemented. Root cause remains unproven |
 | 11 | Add complementary, pastel, and opposing-color lighting palettes | Implemented in source. Engine tests verify distinct opposing hues and pastel saturation |
 
-The six standalone RSS widgets and supported article thumbnails are present in local source. Reddit-focused tests cover page-loader integration, rendered media parsing, verbatim timeout errors, empty-page distinction, and no rapid retry. Live Reddit availability remains unverified.
+The six standalone RSS widgets and supported article thumbnails are present in local source. Reddit-focused regressions cover anonymous Listing normalization for images, galleries, video fallback, RedGIFs, combined sources and cursors; bounded sparse-page fill; ten-item batches; viewed-only prefetch at item nine; deduplication; preserved playback index; and clear access/rate-limit errors. Local Electron/Reddit access remains unverified because startup hit the AppContainer ACL fatal after the scoped ACL grant.
 
-Reddit-focused regressions cover the rendered-page loader contract, image/video/RedGIFs slide parsing, exact error display, distinction between page errors and empty pages, and viewed-only loading. Live Reddit availability remains unverified.
+Reddit does not create an isolated page session or hidden BrowserWindow. The public listing request is anonymous and cannot reuse the default browser's Reddit session. The external Presentation Mode handoff remains available.
 
 Local source also includes layout renaming, the titlebar control reorder, four Weather Map zoom levels, and a read-only Jellyfin widget. Live weather and Jellyfin validation remain pending. Background effects have a toggle, Reddit Slideshow accepts multi-subreddit sources, the clock shows local time, and GPU entries require measured engine activity.
 
@@ -153,7 +157,7 @@ Only the listed owner edits a file while work is active. QA sends bugs to the co
 | T35 | Correct the LIFX apartment model proportions and make its room-view canvas independently resizable | Supplied floor plan traced around the measured living room. Expanded view, saved height, and independent floor plan zoom are implemented. Visual verification pending |
 | T36 | Make theme effects react to widget frames and move between widgets, including Dracula bats and Forest animals | Existing effects have theme-specific motifs and widget clipping. Cross-widget interactions still need implementation and review |
 | T37 | Give each RSS feed its own widget and show feed images. Add artwork to Radarr, Sonarr, Lidarr, and NZBGet cards | Supported RSS widgets and feed thumbnails are implemented. Obsolete Reddit RSS presets are omitted from current documentation |
-| T38 | Add a Reddit media slideshow for subreddit or user posts, with available signed-in age-restricted access | Rendered-page slideshow implemented in isolated anonymous Electron session; exact page errors are surfaced. Cannot reuse default-browser sign-in. Signed-in and age-restricted access remain deferred; external Presentation Mode handoff is available |
+| T38 | Add a Reddit media slideshow for subreddit or user posts, with available signed-in age-restricted access | Anonymous main-process JSON Listing path with ten-post batches, bounded sparse-page fill, cursor pagination, and prefetch at media item nine. No hidden BrowserWindow and no 25-slide cap. Sign-in and age-restricted access remain deferred. Local Electron/Reddit runtime validation is pending after an AppContainer ACL startup fatal; external Presentation Mode handoff remains available |
 | T39 | Pop widgets into their own always-on-top windows that minimize normally and return to the overlay when closed | Outstanding. The main overlay window has always-on-top behavior |
 | T40 | Review outstanding data feeds, including freight rail activity near Boardman, and add sources where usable live data exists | Outstanding |
 | T41 | Control Spotify and MusicBee desktop playback | Previous, play/pause, and next implemented. Browser wiring verified. Native player validation pending |

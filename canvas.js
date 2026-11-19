@@ -46,8 +46,8 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture, on
     draw();
   }
 
-  function dispatchShortcut(action, widgetId) {
-    workspace.dispatchEvent(new CustomEvent('afterglow-canvas-shortcut', { detail: { action, widgetId } }));
+  function dispatchShortcut(action, widgetId, layoutId) {
+    workspace.dispatchEvent(new CustomEvent('afterglow-canvas-shortcut', { detail: { action, widgetId, layoutId } }));
   }
 
   window.addEventListener('keydown', (event) => {
@@ -57,6 +57,7 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture, on
     if (event.code === 'AltLeft') leftAlt = false;
   });
   workspace.addEventListener('wheel', (event) => {
+    if (document.body.classList.contains('adjusting-opacity')) return;
     if (!leftAlt || !event.altKey) return;
     event.preventDefault();
     event.stopPropagation();
@@ -82,7 +83,9 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture, on
       entry instanceof Element && entry.matches('.widget')
     ) || event.target?.closest?.('.widget') ||
       document.elementFromPoint(event.clientX, event.clientY)?.closest('.widget');
-    const action = event.button === 0 ? (card ? 'fit-widget' : '') :
+    const region = !card && scene.dataset.focus === 'overview'
+      ? event.target?.closest?.('.layout-region:not(.active)') : null;
+    const action = event.button === 0 ? (card ? 'fit-widget' : region ? 'focus-layout' : '') :
       event.button === 1 ? 'reset-canvas' : 'fit-layout';
     if (!action) return;
     event.preventDefault();
@@ -90,7 +93,7 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture, on
     cancelWidgetGesture();
     suppressClick = event.button === 0;
     suppressMenuUntil = performance.now() + 500;
-    dispatchShortcut(action, card?.dataset.widgetId);
+    dispatchShortcut(action, card?.dataset?.widgetId, region?.dataset?.layoutId);
   }, true);
 
   workspace.addEventListener('click', (event) => {
@@ -136,7 +139,7 @@ window.createAfterglowCanvas = (workspace, scene, reset, cancelWidgetGesture, on
   workspace.addEventListener('auxclick', (event) => {
     if (event.button === 1) event.preventDefault();
   });
-  reset.addEventListener('click', resetView);
+  reset.addEventListener('click', () => dispatchShortcut('reset-view'));
   draw(false);
   return {
     toWorld, getView, setView, fitBounds, resetView,
