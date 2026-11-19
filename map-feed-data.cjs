@@ -43,7 +43,10 @@ function safeRedditMediaUrl(value, base = 'https://www.reddit.com/') {
 
 function redditImageUrl(value, base) {
   const url = safeRedditMediaUrl(value, base)
-  return url && /\.(?:jpe?g|png|webp|avif|gif)(?:$|[?#])/i.test(url) ? url : undefined
+  if (!url || !/\.(?:jpe?g|png|webp|avif|gif)(?:$|[?#])/i.test(url)) return undefined
+  try {
+    return ['i.redd.it', 'preview.redd.it', 'external-preview.redd.it', 'media.redgifs.com'].includes(new URL(url).hostname) ? url : undefined
+  } catch { return undefined }
 }
 
 function redditVideoUrl(value, base) {
@@ -70,77 +73,11 @@ function redditRedgifsUrl(values, base) {
   }
 }
 
-function redditPreviewImage(post, base) {
-  const sources = post?.preview?.images || []
-  for (const image of sources) {
-    const choices = [image?.source, ...(Array.isArray(image?.resolutions) ? [...image.resolutions].sort((a, b) =>
-      (b?.width || 0) - (a?.width || 0)) : [])]
-    for (const choice of choices) {
-      const url = redditImageUrl(choice?.url, base)
-      if (url) return url
-    }
-  }
-}
-
-function redditListingSlides(listing, base = 'https://www.reddit.com/') {
-  const children = Array.isArray(listing?.data?.children) ? listing.data.children : []
-  const slides = []
-  const seen = new Set()
-  const add = slide => {
-    const key = slide.embed || slide.video || slide.image
-    if (!key || seen.has(key) || slides.length >= 10) return
-    seen.add(key)
-    slides.push(slide)
-  }
-  for (const child of children) {
-    const post = child?.data
-    if (!post || (child.kind && child.kind !== 't3')) continue
-    const title = String(post.title || 'Reddit post').trim().slice(0, 500)
-    const rawLink = safeRedditMediaUrl(post.permalink, 'https://www.reddit.com/')
-    const link = rawLink && /\/comments\/[a-z0-9]+\//i.test(new URL(rawLink).pathname) ? rawLink : undefined
-    const urls = [post.url_overridden_by_dest, post.url, post.media?.oembed?.thumbnail_url,
-      post.media_embed?.content, post.secure_media_embed?.content].filter(value => typeof value === 'string')
-    const embed = redditRedgifsUrl(urls, base)
-    const preview = redditPreviewImage(post, base)
-    const videoRaw = post.secure_media?.reddit_video?.fallback_url || post.media?.reddit_video?.fallback_url ||
-      post.preview?.reddit_video_preview?.fallback_url
-    const video = redditVideoUrl(videoRaw, base) || redditVideoUrl(post.url_overridden_by_dest || post.url, base)
-    if (embed) {
-      add({ embed, image: preview, title, link })
-      continue
-    }
-    if (video || post.is_video) {
-      if (video) add({ video, image: preview, title, link })
-      continue
-    }
-    const gallery = post.gallery_data?.items
-    const metadata = post.media_metadata || {}
-    if (Array.isArray(gallery)) {
-      for (const item of gallery) {
-        const media = metadata[item?.media_id]
-        const source = media?.s || {}
-        const asset = source.mp4 || source.gif || source.u || media?.p?.at(-1)?.u
-        const galleryVideo = redditVideoUrl(source.mp4 || source.gif, base)
-        const image = redditImageUrl(source.u || source.gif || asset, base)
-        if (galleryVideo) add({ video: galleryVideo, image, title, link })
-        else if (image) add({ image, title, link })
-      }
-      continue
-    }
-    const direct = redditImageUrl(post.url_overridden_by_dest || post.url, base)
-    const image = direct || preview
-    if (image) add({ image, title, link })
-  }
-  const after = typeof listing?.data?.after === 'string' && /^t3_[a-z0-9]{1,20}$/i.test(listing.data.after)
-    ? listing.data.after : undefined
-  return { slides, after, base }
-}
-
-function redditListingUrl(source, after) {
-  const path = source.startsWith('r/') ? source + '.json' : source + '.json'
-  const query = new URLSearchParams({ raw_json: '1', limit: '10' })
-  if (after) query.set('after', after)
-  return new URL('/' + path + '?' + query, 'https://www.reddit.com').href
+function redditHtmlUrl(source, after) {
+  const url = new URL('/' + source.replace(/^\//, '').replace(/\/$/, '') + '/', 'https://www.reddit.com')
+  url.searchParams.set('count', '10')
+  if (after) url.searchParams.set('after', after)
+  return url.href
 }
 
 function redditHostUrl(value) {
@@ -151,16 +88,283 @@ function redditHostUrl(value) {
   } catch { return undefined }
 }
 
-async function fetchRedditListing(source, after, fetch) {
+function decodeHtml(value) {
+  return String(value).replace(/&(#x[\da-f]{1,6}|#\d{1,7}|amp|quot|apos|lt|gt);/gi, (entity, code) => {
+    if (code[0] === '#') {
+      const hex = code[1]?.toLowerCase() === 'x'
+      const number = Number.parseInt(code.slice(hex ? 2 : 1), hex ? 16 : 10)
+      try { return Number.isFinite(number) && number > 0 && number <= 0x10ffff ? String.fromCodePoint(number) : '\uFFFD' } catch { return '\uFFFD' }
+    }
+    return ({ amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' })[code.toLowerCase()] || entity
+  })
+}
+
+function parseTag(source) {
+  let index = 0
+  const length = source.length
+  let closing = false
+  if (source[index] === '/') { closing = true; index++ }
+  while (/\s/.test(source[index] || '')) index++
+  const nameStart = index
+  while (index < length && /[\w:-]/.test(source[index])) index++
+  if (index === nameStart) return null
+  const tag = source.slice(nameStart, index).toLowerCase()
+  const attrs = Object.create(null)
+  while (!closing && index < length) {
+    while (/\s/.test(source[index] || '')) index++
+    if (source[index] === '/' || index >= length) break
+    const attrStart = index
+    while (index < length && !/[\s=/>]/.test(source[index])) index++
+    if (index === attrStart) { index++; continue }
+    const name = source.slice(attrStart, index).toLowerCase()
+    while (/\s/.test(source[index] || '')) index++
+    let value = ''
+    if (source[index] === '=') {
+      index++
+      while (/\s/.test(source[index] || '')) index++
+      const quote = source[index] === '"' || source[index] === "'" ? source[index++] : ''
+      const valueStart = index
+      if (quote) {
+        while (index < length && source[index] !== quote) index++
+        value = source.slice(valueStart, index)
+        if (source[index] === quote) index++
+      } else {
+        while (index < length && !/[\s>]/.test(source[index])) index++
+        value = source.slice(valueStart, index)
+      }
+    }
+    if (!Object.hasOwn(attrs, name)) attrs[name] = decodeHtml(value)
+  }
+  return { tag, attrs, closing, selfClosing: /\/\s*$/.test(source) }
+}
+
+function parseHtmlTree(html) {
+  const root = { tag: '#root', attrs: Object.create(null), children: [] }
+  const stack = [root]
+  const voidTags = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'])
+  let index = 0
+  let tokenCount = 0
+  while (index < html.length) {
+    const opening = html.indexOf('<', index)
+    if (opening < 0) break
+    const text = html.slice(index, opening)
+    if (text) stack[stack.length - 1].children.push(decodeHtml(text))
+    if (html.startsWith('<!--', opening)) {
+      const end = html.indexOf('-->', opening + 4)
+      index = end < 0 ? html.length : end + 3
+      continue
+    }
+    let end = opening + 1
+    let quote = ''
+    while (end < html.length) {
+      const char = html[end]
+      if (quote) { if (char === quote) quote = '' }
+      else if (char === '"' || char === "'") quote = char
+      else if (char === '>') break
+      end++
+    }
+    if (end >= html.length) break
+    index = end + 1
+    const descriptor = parseTag(html.slice(opening + 1, end))
+    if (!descriptor) continue
+    if (++tokenCount > 80000) throw new Error('Reddit page contains too many HTML elements.')
+    if (descriptor.closing) {
+      for (let position = stack.length - 1; position > 0; position--) {
+        if (stack[position].tag === descriptor.tag) { stack.length = position; break }
+      }
+      continue
+    }
+    const node = { tag: descriptor.tag, attrs: descriptor.attrs, children: [], parent: stack[stack.length - 1] }
+    stack[stack.length - 1].children.push(node)
+    if (!descriptor.selfClosing && !voidTags.has(descriptor.tag)) stack.push(node)
+    if (descriptor.tag === 'script' || descriptor.tag === 'style') {
+      const close = html.toLowerCase().indexOf('</' + descriptor.tag, index)
+      if (close < 0) break
+      index = close
+    }
+  }
+  return root
+}
+
+function descendants(node, predicate, output = []) {
+  for (const child of node.children || []) {
+    if (!child || typeof child !== 'object') continue
+    if (predicate(child)) output.push(child)
+    descendants(child, predicate, output)
+  }
+  return output
+}
+
+function nodeText(node) {
+  let output = ''
+  for (const child of node.children || []) {
+    if (typeof child === 'string') output += child
+    else if (child && typeof child === 'object') output += ' ' + nodeText(child)
+    if (output.length >= 1000) break
+  }
+  return output.replace(/\s+/g, ' ').trim().slice(0, 500)
+}
+
+function attr(node, ...names) {
+  for (const name of names) {
+    const value = node.attrs?.[name]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return undefined
+}
+
+function srcsetUrls(value) {
+  return String(value || '').split(',').map(candidate => {
+    const parts = candidate.trim().split(/\s+/)
+    const width = Number.parseInt(parts[1] || '0', 10)
+    return { url: parts[0], width: Number.isFinite(width) ? width : 0 }
+  }).filter(candidate => candidate.url).sort((a, b) => b.width - a.width).map(candidate => candidate.url)
+}
+
+function packagedMediaUrls(value) {
+  if (typeof value !== 'string' || value.length > 100000) return []
+  let parsed
+  try { parsed = JSON.parse(value) } catch { return [] }
+  const urls = []
+  const allowed = new Set(['poster', 'preview', 'previewUrl', 'src', 'url', 'fallbackUrl', 'fallback_url', 'mp4', 'gif', 'dashUrl'])
+  const visit = (object, depth = 0) => {
+    if (!object || typeof object !== 'object' || depth > 6) return
+    for (const [key, child] of Object.entries(object)) {
+      if (allowed.has(key) && typeof child === 'string') urls.push(child)
+      else if (child && typeof child === 'object') visit(child, depth + 1)
+    }
+  }
+  visit(parsed)
+  return urls
+}
+
+function decoy(node) {
+  for (let current = node; current; current = current.parent) {
+    const classes = String(current.attrs?.class || '').toLowerCase()
+    if (current.tag === 'shreddit-comment' || /(?:^|[\s_-])(?:avatar|profile|comment|permalink)(?:$|[\s_-])/.test(classes)) return true
+  }
+  return false
+}
+
+function redditPostSlides(post, base) {
+  const descendantsInPost = descendants(post, () => true)
+  const postId = attr(post, 'post-id', 'data-post-id', 'id')
+  const cursor = postId && (/^t3_[a-z0-9]{1,20}$/i.test(postId) ? postId : /^[a-z0-9]{1,20}$/i.test(postId) ? 't3_' + postId : undefined)
+  const title = (attr(post, 'post-title', 'data-title', 'title') ||
+    nodeText(descendantsInPost.find(node => /^(?:h1|h2|h3|h4)$/.test(node.tag) || node.attrs?.slot === 'title') || post) || 'Reddit post').slice(0, 500)
+  const rawLink = [attr(post, 'permalink', 'post-url'), ...descendantsInPost.filter(node => node.tag === 'a' && !decoy(node)).map(node => attr(node, 'href'))]
+    .find(value => {
+      const url = safeRedditMediaUrl(value, base)
+      return url && /\/comments\/[a-z0-9]+(?:\/|$)/i.test(new URL(url).pathname)
+    })
+  const link = rawLink ? safeRedditMediaUrl(rawLink, base) : undefined
+  const candidates = [attr(post, 'content-href', 'data-url', 'url', 'data-href-url')]
+  const imageCandidates = []
+  const videoCandidates = []
+  const embedCandidates = []
+  const galleries = []
+  const addCandidate = (value, target = candidates) => { if (value) target.push(value) }
+  for (const node of descendantsInPost) {
+    if (decoy(node)) continue
+    if (node.tag === 'faceplate-img' || (node.tag === 'img' && (node.attrs?.['data-post-media-primary'] !== undefined || /(?:^|\s)preview-image(?:\s|$)/i.test(node.attrs?.class || '')))) {
+      addCandidate(attr(node, 'src', 'data-lazy-src') || srcsetUrls(attr(node, 'srcset', 'data-lazy-srcset'))[0], imageCandidates)
+    }
+    if (node.tag === 'shreddit-player') {
+      addCandidate(attr(node, 'preview', 'poster', 'data-preview'), imageCandidates)
+      addCandidate(attr(node, 'src'), videoCandidates)
+      for (const value of packagedMediaUrls(attr(node, 'packaged-media-json'))) addCandidate(value, candidates)
+    }
+    if (node.tag === 'a') addCandidate(attr(node, 'href'))
+    if (/gallery-carousel/.test(node.tag)) galleries.push(node)
+  }
+  const allCandidates = [...candidates, ...videoCandidates]
+  for (const value of allCandidates.filter(Boolean)) {
+    const safe = safeRedditMediaUrl(value, base)
+    if (!safe) continue
+    const embed = redditRedgifsUrl([safe], base)
+    const video = redditVideoUrl(safe, base)
+    const image = redditImageUrl(safe, base)
+    if (embed) embedCandidates.push(embed)
+    else if (video) videoCandidates.push(video)
+    else if (image) imageCandidates.push(image)
+  }
+  const unique = values => [...new Set(values)]
+  const poster = unique(imageCandidates)[0]
+  let mediaSlides
+  if (unique(embedCandidates).length) mediaSlides = [{ embed: unique(embedCandidates)[0], image: poster }]
+  else if (unique(videoCandidates).length) mediaSlides = [{ video: unique(videoCandidates)[0], image: poster }]
+  else if (galleries.length) {
+    mediaSlides = []
+    for (const gallery of galleries) {
+      for (const image of descendants(gallery, child => child.tag === 'img' || child.tag === 'faceplate-img')) {
+        if (decoy(image)) continue
+        const value = attr(image, 'src', 'data-lazy-src') || srcsetUrls(attr(image, 'srcset', 'data-lazy-srcset'))[0]
+        const safeImage = redditImageUrl(value, base)
+        if (safeImage) mediaSlides.push({ image: safeImage })
+        if (mediaSlides.length >= 10) break
+      }
+      if (mediaSlides.length >= 10) break
+    }
+  } else if (poster) mediaSlides = [{ image: poster }]
+  else mediaSlides = []
+  const slides = unique(mediaSlides.map(slide => slide.embed || slide.video || slide.image))
+    .map(key => ({ ...mediaSlides.find(slide => (slide.embed || slide.video || slide.image) === key), title, link, postId: cursor }))
+  return { slides, cursor }
+}
+
+function extractRenderedRedditPage(html, base = 'https://www.reddit.com/') {
+  const tree = parseHtmlTree(html)
+  const posts = descendants(tree, node => node.tag === 'shreddit-post')
+  const slides = []
+  const seen = new Set()
+  let after
+  let consumedPosts = 0
+  for (const post of posts) {
+    const parsed = redditPostSlides(post, base)
+    if (parsed.slides.length) {
+      for (const slide of parsed.slides) {
+        const key = slide.embed || slide.video || slide.image
+        if (seen.has(key) || slides.length >= 10) continue
+        seen.add(key)
+        slides.push(slide)
+      }
+    }
+    if (parsed.cursor) after = parsed.cursor
+    consumedPosts++
+    if (slides.length >= 10) break
+  }
+  return { slides, after, base, postCount: posts.length, consumedPosts }
+}
+
+async function readHtmlBody(response) {
+  if (!response.body) throw new Error('Reddit returned an empty page response.')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let html = ''
+  let length = 0
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    length += value.byteLength
+    if (length > 4 * 1024 * 1024) {
+      await reader.cancel()
+      throw new Error('Reddit page exceeded the 4 MB size limit.')
+    }
+    html += decoder.decode(value, { stream: true })
+  }
+  return html + decoder.decode()
+}
+
+async function fetchRedditHtml(source, after, fetch) {
   let cursor = after
   let base = 'https://www.reddit.com/'
   const slides = []
   const seen = new Set()
   let requests = 0
+  let lastAfter = after
   const signal = AbortSignal.timeout(7000)
-  let responseStatus
   for (let pageNumber = 0; pageNumber < 3 && slides.length < 10; pageNumber++) {
-    let url = redditListingUrl(source, cursor)
+    let url = redditHtmlUrl(source, cursor)
     let redirects = 0
     let response
     while (true) {
@@ -168,59 +372,45 @@ async function fetchRedditListing(source, after, fetch) {
         requests++
         response = await fetch(url, {
           credentials: 'omit', redirect: 'manual', signal,
-          headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 AfterglowOverlay/1.4' },
+          headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': 'AfterglowOverlay/1.4' },
         })
       } catch (error) {
-        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error('Reddit public listing request timed out.')
-        throw new Error('Could not reach Reddit for the public listing. Check your connection and try again.')
+        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error('Reddit public page request timed out.')
+        throw new Error('Could not reach Reddit for the public page. Check your connection and try again.')
       }
       if (![301, 302, 303, 307, 308].includes(response.status)) break
       const location = response.headers?.get?.('location')
       let next
       try { if (location) next = redditHostUrl(new URL(location, url).href) } catch {}
-      if (!next || redirects >= 3) throw new Error('Reddit listing redirected outside reddit.com or exceeded the redirect limit.')
+      if (!next || redirects >= 3) throw new Error('Reddit page redirected outside reddit.com or exceeded the redirect limit.')
       redirects++
       url = next.href
     }
-    responseStatus = response.status
     if (!response.ok || !response.body) {
-      if (response.status === 403) throw new Error('Reddit denied the public listing (HTTP 403). It may require sign-in, age access, or subreddit permission.')
-      if (response.status === 404 || response.status === 410) throw new Error('Reddit could not find that subreddit or user listing (HTTP ' + response.status + ').')
+      if (response.status === 403) throw new Error('Reddit denied the public page (HTTP 403). It may require sign-in, age access, or subreddit permission.')
+      if (response.status === 404 || response.status === 410) throw new Error('Reddit could not find that subreddit or user page (HTTP ' + response.status + ').')
       if (response.status === 429) throw new Error('Reddit rate limited the slideshow (HTTP 429). Wait before trying again.')
       if (response.status >= 500) throw new Error('Reddit is temporarily unavailable (HTTP ' + response.status + ').')
-      throw new Error('Reddit could not return a public listing (HTTP ' + response.status + ').')
+      throw new Error('Reddit could not return the requested page (HTTP ' + response.status + ').')
     }
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let text = ''
-    let length = 0
-    while (true) {
-      const { value, done } = await reader.read()
-      if (done) break
-      length += value.byteLength
-      if (length > 4 * 1024 * 1024) {
-        await reader.cancel()
-        throw new Error('Reddit listing exceeded the 4 MB size limit.')
-      }
-      text += decoder.decode(value, { stream: true })
-    }
-    let listing
-    try { listing = JSON.parse(text + decoder.decode()) } catch { throw new Error('Reddit returned an unreadable public listing.') }
-    if (!Array.isArray(listing?.data?.children)) throw new Error('Reddit returned an unreadable public listing.')
-    const page = redditListingSlides(listing, url)
+    const contentType = response.headers?.get?.('content-type') || ''
+    if (!/^text\/html\b|^application\/xhtml\+xml\b/i.test(contentType)) throw new Error('Reddit did not return an HTML page.')
+    const page = extractRenderedRedditPage(await readHtmlBody(response), response.url || url)
     for (const slide of page.slides) {
       const key = slide.embed || slide.video || slide.image
       if (seen.has(key) || slides.length >= 10) continue
       seen.add(key)
       slides.push(slide)
     }
-    const nextCursor = typeof page.after === 'string' && page.after !== cursor ? page.after : undefined
+    const validCursor = typeof page.after === 'string' && /^t3_[a-z0-9]{1,20}$/i.test(page.after) ? page.after : undefined
+    const nextCursor = validCursor && validCursor !== cursor ? validCursor : undefined
     base = page.base || base
+    if (validCursor) lastAfter = validCursor
     cursor = nextCursor
     if (!cursor) break
   }
-  if (!slides.length) throw new Error('Reddit listing contained no supported image or video posts.')
-  return { slides, after: cursor, base, listingRequests: requests, listingStatus: responseStatus }
+  if (!slides.length) throw new Error('Reddit page contained no supported image or video posts.')
+  return { slides, after: lastAfter, base, pageRequests: requests }
 }
 
 function fetchMapFeed(type, args, { fetch, jsonFetch, apiResult }) {
@@ -236,7 +426,7 @@ function fetchMapFeed(type, args, { fetch, jsonFetch, apiResult }) {
       throw new Error('Invalid Reddit page cursor.')
     }
     const normalizedSource = source[1] ? 'r/' + source[1] : 'user/' + source[2] + '/submitted'
-    return fetchRedditListing(normalizedSource, after, fetch)
+    return fetchRedditHtml(normalizedSource, after, fetch)
   }
   const { latitude, longitude } = args || {}
   if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) throw new Error('Choose a valid map center.')
@@ -260,4 +450,4 @@ function fetchMapFeed(type, args, { fetch, jsonFetch, apiResult }) {
     return { center, latitudeSpan, longitudeSpan, cells: points.map((point, index) => ({...point, ...(response[index]?.current || {})})) }
   })
 }
-module.exports = { fetchMapFeed, redditListingSlides, redditListingUrl }
+module.exports = { fetchMapFeed, redditHtmlUrl, extractRenderedRedditPage }

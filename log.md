@@ -7,6 +7,8 @@
 
 ## Widget and feed follow-up
 
+Older JSON-listing and metadata entries in this section are retained as history; the current implementation is the HTML-only path recorded in the latest source-status entry below.
+
 - Independent QA verified actual box/circle drawing, manual mapping, global sampling scale and Default geometry, engine start-payload equality, view flipping/swapping without physical-position changes, and persisted Chase/Pastels/Glacial settings. Legacy Aurora settings migrate correctly. Thirteen engine/geometry tests, syntax checks, and existing canvas/slideshow smoke checks pass.
 
 - Added a locked 70-inch 16:9 sampling canvas alongside physical placement. A selected light gets one box or circle drawn directly on the TV map, independent manual positioning, and visible global sampling scaling. UI-started fixtures always use explicit regions with no hidden secondary sampling. Legacy engine callers without a region keep their prior behavior.
@@ -183,7 +185,7 @@
 
 - Superseded navigation behavior recorded for history: layout canvas zoom and pan were stored per layout, and returning to a layout restored its saved view. The current independently verified navigation centers widget-card content at up to 100%, hides the active outline in layout focus, and uses Ctrl+right-click to move from layout focus to the all-layout overview.
 - Replaced the audio-file visualizer path with live Windows system-output loopback and three frequency bands. Automated capture/analyzer coverage is present; native Windows output capture remains unverified.
-- Reddit Slideshow now uses anonymous main-process JSON Listing requests; no hidden Electron BrowserWindow or page loader remains. The implementation requests ten posts per page, follows same-source cursors, fills sparse batches with at most three bounded listing requests, and prefetches at the ninth media item. It appends unseen slides without moving playback and has no 25-slide cap. Focused tests cover combined subreddit paths, image/gallery/video/RedGIFs normalization, cursor progression, viewed-only loading, deduplication, and bounded errors. A local Electron Reddit smoke remains unverified because Electron startup hit the AppContainer ACL fatal even after the scoped grant; the mock test results are not live-network proof.
+- Superseding the earlier JSON-primary iteration, Reddit Slideshow now fetches anonymous rendered HTML in the main process; it uses no JSON/API endpoint, hidden BrowserWindow, or login. It gathers ten media slides, prefetches at item nine, and continues from the last consumed post card. Sparse pages use at most three bounded HTML requests. Fixture tests cover combined subreddit paths, post/image/gallery/player/RedGIFs parsing, decoy rejection, cursors, viewed-only behavior, deduplication, and bounded errors. Actual Reddit SSR and live local Electron access remain unverified because Electron startup hit the AppContainer ACL fatal after the scoped grant; fixture results are not live proof.
 
 - Added Backquote+wheel opacity controls for widgets and the overlay background; hidden title bars briefly peek after a two-second hover over the reveal strip.
 - Local service HTTP 401/403 responses now surface as remote credential/permission rejections with repeat-load backoff and manual Refresh. This is an error-handling change, not evidence that service credentials or permissions were fixed.

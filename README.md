@@ -6,9 +6,9 @@ Press **Shift+Tab** to toggle the overlay. Use borderless windowed or windowed g
 
 ## Widgets and layouts
 
-- Reddit Slideshow uses anonymous Reddit JSON Listing requests from the main process. It requests ten posts per batch, follows the source's `after` cursor, and prefetches at the ninth media item. Sparse listings can use up to three bounded page requests to fill a batch. It supports images, galleries, Reddit video fallback URLs, and RedGIFs embeds, with no 25-slide cap. It does not use a hidden BrowserWindow or reuse default-browser sign-in.
+- Reddit Slideshow fetches anonymous rendered Reddit HTML in the main process; it uses no JSON/API endpoint, hidden BrowserWindow, or login flow. It gathers ten media slides per batch, prefetches at item nine, and continues from the last consumed post card. Sparse pages are filled with at most three bounded HTML requests. There is no 25-slide cap, and default-browser sign-in is not reused.
 
-- RSS and Reddit Slideshow fetch data only while the widget is actually in view. Hidden overlays, layouts, minimized widgets, and offscreen widgets wait until viewed. Reddit listing errors are shown in the widget, and loaded slides are retained when a later page fails. Live Reddit access through the local Electron app remains unverified: Electron startup hit an AppContainer ACL fatal even after the scoped ACL grant.
+- RSS and Reddit Slideshow fetch data only while the widget is actually in view. Hidden overlays, layouts, minimized widgets, and offscreen widgets wait until viewed. Reddit page errors are shown in the widget, and loaded slides are retained when a later page fails. SSR extraction and live Electron/Reddit access remain unverified because Electron startup hit an AppContainer ACL fatal even after the scoped ACL grant.
 
 MPC-HC/SVP crash diagnosis remains pending. Progress and verification are tracked in `state.md`.
 
@@ -89,7 +89,7 @@ Open **Settings → Connections** to change service ports or enter credentials. 
 - **Network** groups IPv4 and IPv6 neighbor observations by device. The list depends on what the PC has seen and can contain cached entries. The router's client list can include more devices.
 - **Air Quality**, **Weather Alerts**, **Earthquakes**, **GitHub Status**, and **Release Watch** are available under **Live feeds** in the searchable widget library. Air quality and U.S. weather alerts use the layout's Weather location, with Boardman as the default. AQI is modeled by Open-Meteo and CAMS.
 - Add separate RSS widgets for Ars Technica, BBC World, The Verge, and This Week in Videogames from **RSS feeds** in the widget picker. Articles show thumbnails where their feeds provide supported images.
-- **Reddit Slideshow** reads public listings from `r/subreddit`, combined sources such as `r/news+games`, or `u/username`, with adjustable timing, ten-post batches, cursor pagination, and keyboard navigation. The anonymous request cannot use your default-browser sign-in, so sign-in-only and age-restricted feeds may fail. **Open in Presentation Mode** separately opens Reddit in your default browser, where the installed extension can use that browser's session. Local Electron/Reddit access remains unverified because this environment's Electron startup hit an AppContainer ACL fatal. [Presentation Mode for Reddit](https://addons.mozilla.org/en-US/firefox/addon/presentation-mode-for-reddit/)
+- **Reddit Slideshow** reads rendered public HTML from `r/subreddit`, combined sources such as `r/news+games`, or `u/username`, with adjustable timing, ten-media batches, last-consumed-card cursors, and keyboard navigation. The anonymous request cannot use your default-browser sign-in, so sign-in-only and age-restricted feeds may fail. **Open in Presentation Mode** separately opens Reddit in your default browser, where the installed extension can use that browser's session. SSR extraction and local Electron/Reddit access remain unverified after the AppContainer startup fatal. [Presentation Mode for Reddit](https://addons.mozilla.org/en-US/firefox/addon/presentation-mode-for-reddit/)
 
 ## Version 1.3.0
 
