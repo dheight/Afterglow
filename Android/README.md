@@ -2,9 +2,9 @@
 
 Open this directory as an Android Studio project. It contains the app and a standalone copy of the Afterglow renderer in `app/src/main/assets`.
 
-The dashboard includes layouts, themes, Clock, Weather, Notes, Focus Timer, Stopwatch, To-do, and the original 2D Descend. The app saves notes, layout settings, and Descend progress on the device. Weather and city search use Open-Meteo and require internet access. Update Android System WebView before running the app.
+The dashboard includes 32 widgets. Browse public weather, news, market, radio, space, and air traffic feeds. Use the local calendar and everyday tools offline. Descend includes the 2D game and 3D campaign and arena, and Prototype Arcade has on-screen movement and action buttons. The dashboard stacks widgets on compact screens and uses two columns on wider screens. Update Android System WebView before running the app.
 
-The Android build is a standalone dashboard. Windows overlay shortcuts, desktop audio and capture, LAN device control, desktop integrations, and the 3D games are outside this build’s scope.
+Calendar events, notes, layouts, and Descend progress are saved on the device. The public feeds need internet access. Internet radio and scanner playback require direct HTTPS streams. Live Fadr is a separate app. The Android dashboard does not include Windows overlay shortcuts or desktop integrations.
 
 ## Build a debug APK
 

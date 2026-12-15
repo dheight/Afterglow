@@ -46,7 +46,7 @@ window.AfterglowInternetRadio = (() => {
     const customForm = node('form', 'radio-custom-form');
     const customName = node('input'); customName.type = 'text'; customName.maxLength = 120; customName.required = true; customName.placeholder = 'Station name';
     customName.setAttribute('aria-label', 'Station name');
-    const customUrl = node('input'); customUrl.type = 'url'; customUrl.maxLength = 2048; customUrl.required = true; customUrl.placeholder = 'https://… or http://…';
+    const customUrl = node('input'); customUrl.type = 'url'; customUrl.maxLength = 2048; customUrl.required = true; customUrl.placeholder = 'https://…';
     customUrl.setAttribute('aria-label', 'Station stream URL');
     const customAdd = button('Save station'); customAdd.type = 'submit';
     customForm.append(customName, customUrl, customAdd);
@@ -94,7 +94,7 @@ window.AfterglowInternetRadio = (() => {
     const normalizeStream = (value) => {
       try {
         const url = new URL(value);
-        return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+        return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
       } catch { return ''; }
     };
     customForm.addEventListener('submit', (event) => {

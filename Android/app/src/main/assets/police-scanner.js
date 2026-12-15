@@ -27,7 +27,7 @@ window.AfterglowPoliceScanner = (() => {
     'police-scanner': { title: 'Police Scanner', icon: '◉', caption: 'Browse U.S. public-safety scanner feeds by region',
       width: 390, height: 430, category: 'Media' },
   };
-  const isPlayableStream = (url) => ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password &&
+  const isPlayableStream = (url) => url.protocol === 'https:' && !url.username && !url.password &&
     !/(^|\.)((broadcastify)|(radioreference))\.com$/i.test(url.hostname);
 
   function render(content, widget, { node, button, api, save }) {
@@ -127,7 +127,7 @@ window.AfterglowPoliceScanner = (() => {
     const start = async (feed) => {
       let url;
       try { url = new URL(feed.stream); } catch { status.textContent = 'This feed URL is invalid.'; return; }
-      if (!isPlayableStream(url)) { status.textContent = 'Use a direct HTTP or HTTPS audio stream published for in-app playback.'; return; }
+      if (!isPlayableStream(url)) { status.textContent = 'Use a direct HTTPS audio stream published for in-app playback.'; return; }
       active = feed; audio.src = url.href; audio.load(); title.textContent = feed.name;
       status.textContent = `Connecting to ${feed.name}…`;
       try { await audio.play(); status.textContent = `Live · ${feed.name}`; }

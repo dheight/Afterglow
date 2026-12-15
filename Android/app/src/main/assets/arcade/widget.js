@@ -127,7 +127,11 @@ window.AfterglowArcadeWidget = (() => {
     const canvas = node('canvas', 'prototype-arcade-hud');
     canvas.tabIndex = 0;
     stage.append(world, canvas);
-    root.append(toolbar, description, stage, controls, stateLabel);
+    const touch = node('div', 'android-arcade-controls');
+    const touchMove = node('div', 'android-arcade-move');
+    const touchActions = node('div', 'android-arcade-actions');
+    touch.append(touchMove, touchActions);
+    root.append(toolbar, description, stage, touch, controls, stateLabel);
     content.replaceChildren(root);
 
     const held = new Map();
@@ -137,6 +141,80 @@ window.AfterglowArcadeWidget = (() => {
     let lockDocument, mouseLocked = false;
     const capturesMouse = () => run.mode.parkourInput || run.mode.survivalInput;
     let lookX = 0, lookY = 0;
+    let touchLook, orderTap = false;
+    function touchButton(parent, title, action, hold = false) {
+      const control = button(title);
+      control.type = 'button';
+      control.addEventListener('pointerdown', event => {
+        event.preventDefault();
+        if (!playing) start();
+        if (!playing) return;
+        const key = 'touch-' + event.pointerId;
+        control.setPointerCapture(event.pointerId);
+        if (typeof action === 'function') { action(); return; }
+        if (hold) held.set(key, action);
+        if (actions.length < 32) actions.push(action);
+      });
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        control.addEventListener(name, event => held.delete('touch-' + event.pointerId));
+      }
+      control.addEventListener('click', event => {
+        if (event.detail !== 0) return;
+        if (!playing) start();
+        if (!playing) return;
+        if (typeof action === 'function') action();
+        else if (actions.length < 32) actions.push(action);
+      });
+      parent.append(control);
+      return control;
+    }
+
+    function drawTouchControls() {
+      orderTap = false;
+      touchMove.replaceChildren();
+      touchActions.replaceChildren();
+      const { mode } = run;
+      const firstPerson = Boolean(mode.mouseLook);
+      for (const [title, action, label] of [['↑', 'up', 'Up'], ['←', firstPerson ? 'strafeLeft' : 'left', 'Left'],
+        ['↓', 'down', 'Down'], ['→', firstPerson ? 'strafeRight' : 'right', 'Right']]) {
+        touchButton(touchMove, title, action, true).setAttribute('aria-label', label);
+      }
+      if (!mode.gameInput) {
+        touchButton(touchActions, 'Action', 'action', true);
+        if (run.state.route.hover) touchButton(touchActions, 'Boost', 'boost', true);
+        if (mode.cameraControl) touchButton(touchActions, 'Camera', 'camera');
+        if (mode.courseRecords) touchButton(touchActions, 'Recover', 'recover');
+        return;
+      }
+      touchButton(touchActions, mode.parkourInput ? 'Jump' : 'Action', 'action', true);
+      touchButton(touchActions, 'Interact', 'interact');
+      if (firstPerson) touchButton(touchActions, 'Sprint', 'sprint', true);
+      if (mode.parkourInput) {
+        touchButton(touchActions, 'Skill', 'skill');
+        touchButton(touchActions, 'Tuck', 'tuck');
+        touchButton(touchActions, 'Map', 'map');
+      } else if (mode.survivalInput) {
+        touchButton(touchActions, 'Pack', 'pack');
+        touchButton(touchActions, 'Map', 'map');
+        touchButton(touchActions, 'Crouch', 'crouch');
+        const gear = node('details', 'android-arcade-gear');
+        gear.append(node('summary', '', 'Gear'));
+        for (const [label, action] of [['Equip', 'equip'], ['Previous', 'previousItem'], ['Next', 'nextItem'],
+          ['Use', 'useItem'], ['Torch', 'torch'], ['Eat', 'eat'], ['Drink', 'drink'], ['Bandage', 'bandage'],
+          ['Fire', 'fire'], ['Melee', 'melee'], ['Rest', 'rest']]) touchButton(gear, label, action);
+        touchActions.append(gear);
+      } else {
+        touchButton(touchActions, 'Skill', 'skill');
+        if (firstPerson) touchButton(touchActions, 'Reload', 'reload');
+        else {
+          const order = touchButton(touchActions, 'Order', () => {
+            orderTap = !orderTap;
+            order.setAttribute('aria-pressed', String(orderTap));
+          });
+          order.setAttribute('aria-pressed', 'false');
+        }
+      }
+    }
     let spaceStarted = false;
     let music, musicEnabled = false, musicProfile, musicTail;
     let feedbackAudio, feedbackTail, feedbackEnabled = Boolean(widget.extra?.firstPersonSound);
@@ -338,6 +416,7 @@ window.AfterglowArcadeWidget = (() => {
               frame.length === 3 && frame.every(Number.isFinite))) run.state.ghost = record.wake;
       }
       picker.value = id;
+      drawTouchControls();
       description.textContent = run.mode.description;
       controls.textContent = run.mode.controls;
       canvas.setAttribute('aria-label', run.mode.title + '. ' + run.mode.controls);
@@ -688,6 +767,13 @@ window.AfterglowArcadeWidget = (() => {
       try { void canvas.requestPointerLock?.()?.catch(() => {}); } catch {}
     }
     canvas.addEventListener('pointerdown', event => {
+      if (playing && event.pointerType === 'touch') {
+        event.preventDefault();
+        if (!run.mode.gameInput) return;
+        canvas.setPointerCapture(event.pointerId);
+        touchLook = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+        return;
+      }
       if (!playing || event.pointerType !== 'mouse') return;
       event.preventDefault();
       if (run.mode.gameInput) {
@@ -715,6 +801,13 @@ window.AfterglowArcadeWidget = (() => {
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener('pointermove', event => {
+      if (playing && touchLook?.id === event.pointerId && run.mode.mouseLook) {
+        const dx = event.clientX - touchLook.x, dy = event.clientY - touchLook.y;
+        if (!touchLook.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+        touchLook = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: true };
+        lookX = window.AfterglowArcade.clamp(lookX + dx * 2, -150, 150);
+        lookY = window.AfterglowArcade.clamp(lookY + dy * 2, -100, 100);
+      }
       if (playing && run.mode.mouseLook && event.pointerType === 'mouse' &&
           (capturesMouse() || (event.buttons & 2) || canvas.ownerDocument.pointerLockElement === canvas)) {
         if (run.mode.parkourInput && event.buttons !== mouseButtons) {
@@ -729,8 +822,21 @@ window.AfterglowArcadeWidget = (() => {
       }
       if (playing && mouseMode && event.pointerType === 'mouse') updatePointer(event);
     });
-    canvas.addEventListener('pointerup', event => { mouseButtons = event.buttons; });
-    canvas.addEventListener('lostpointercapture', () => { mouseButtons = 0; });
+    canvas.addEventListener('pointerup', event => {
+      mouseButtons = event.buttons;
+      if (touchLook?.id !== event.pointerId) return;
+      const tap = !touchLook.moved;
+      touchLook = undefined;
+      if (!playing || !tap || actions.length >= 32 || run.mode.parkourInput) return;
+      const bounds = canvas.getBoundingClientRect();
+      actions.push({ type: orderTap ? 'order' : 'click',
+        x: (event.clientX - bounds.left) / bounds.width * W,
+        y: (event.clientY - bounds.top) / bounds.height * H });
+    });
+    canvas.addEventListener('lostpointercapture', event => {
+      mouseButtons = 0;
+      if (touchLook?.id === event.pointerId) touchLook = undefined;
+    });
     canvas.addEventListener('contextmenu', event => { if (playing) event.preventDefault(); });
     const contextEvents = new AbortController();
     world.addEventListener('webglcontextlost', event => {

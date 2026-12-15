@@ -1627,7 +1627,17 @@ window.AfterglowRpgWidget = (() => {
     const log = node('ol', 'descend-log');
     details.append(controlHint, build, inventory, questView, log, townPanel);
     const gameStage = node('div', 'descend-game-stage');
-    gameStage.append(mapWrap, hotbar, playerReadout);
+    const touch = window.AfterglowTouch;
+    const actions = projected ? [...touch.movement, ['Strike', 'j', 'KeyJ'],
+      ['Skill 2', 'q', 'KeyQ'], ['Skill 3', 'e', 'KeyE'], ['Sprint', 'Shift', 'ShiftLeft'], ['Camera', 'v', 'KeyV']] : [];
+    const touchPanel = touch.controls(canvas, node, button, [...actions, ['Interact', 'f', 'KeyF']]);
+    for (const [label, delta] of [['Zoom −', 180], ['Zoom +', -180]]) {
+      const zoom = button(label);
+      zoom.type = 'button';
+      zoom.addEventListener('click', () => canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: delta, cancelable: true })));
+      touchPanel.append(zoom);
+    }
+    gameStage.append(mapWrap, touchPanel, hotbar, playerReadout);
     const sidePanel = node('aside', 'descend-side-panel');
     sidePanel.append(pageTabs, details);
     root.append(title, toolbar, vitals, gameStage, sidePanel); content.append(root);

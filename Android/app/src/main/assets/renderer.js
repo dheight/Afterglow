@@ -34,7 +34,12 @@ const registry = {
   crypto: { title: 'Crypto Markets', icon: '◇', caption: 'Market ranks, movers and price charts', width: 355, height: 345 },
   ...extras?.registry,
 };
-const androidWidgets = ['weather', 'clock', 'notes', 'focus', 'stopwatch', 'todo', 'descend'];
+const androidWidgets = [
+  'weather', 'clock', 'notes', 'focus', 'stopwatch', 'todo', 'briefing', 'calendar', 'descend', 'descend-3d',
+  'prototype-arcade', 'news', 'crypto', 'airquality', 'weatheralerts', 'quakes', 'githubstatus', 'releases',
+  'rss', 'rss-ars', 'rss-twiv', 'rss-bbc', 'rss-verge', 'weathermap', 'space', 'airtraffic',
+  'stocks', 'treasury', 'steam', 'internet-radio', 'police-scanner', 'apartment-topology',
+];
 for (const type of Object.keys(registry)) {
   if (!androidWidgets.includes(type)) delete registry[type];
 }
@@ -914,9 +919,14 @@ function toggleMenu(force) {
   if (open) {
     $('widget-search').value = '';
     drawWidgetMenu();
-    $('widget-search').focus();
+    if (!matchMedia('(pointer: coarse)').matches) $('widget-search').focus();
   }
 }
+
+const overlayBar = document.querySelector('.overlay-bar');
+new ResizeObserver(() => {
+  document.body.style.setProperty('--android-catalog-top', `${Math.ceil(overlayBar.getBoundingClientRect().bottom + 4)}px`);
+}).observe(overlayBar);
 
 function drawWidgetMenu() {
   const target = $('widget-options');
@@ -955,6 +965,8 @@ function drawWidgetMenu() {
           return;
         }
         toggleMenu(false);
+        const addedWidget = destination.widgets.at(-1);
+        if (addedWidget?.type === type) cards.get(addedWidget.id)?.scrollIntoView({ block: 'nearest' });
       });
       grid.append(option);
     }
@@ -2017,7 +2029,7 @@ function renderContent(content, widget) {
   }
   if (Object.hasOwn(extras?.registry ?? {}, widget.type)) {
     extras.render(content, widget, { save, report, node, button, labelButton, api, lifxRoom: state.lifxRoom,
-      addRoomConcert: () => addWidget('room-concert', null, ownerLayout(widget)), openConnections: openSettings,
+      addRoomConcert: () => addWidget('room-concert', null, ownerLayout(widget)),
       getProjectedSaveId: () => state.layouts.flatMap(entry => entry.widgets)
         .find(entry => entry.type === 'descend-3d' && entry.extra?.campaign3dSaveId)?.extra.campaign3dSaveId,
       getLayoutWidgets: () => ownerLayout(widget).widgets, isCanvasInteracting: () => Boolean(gesture || camera.panning), isWidgetViewed });
@@ -2056,6 +2068,23 @@ function renderContent(content, widget) {
   const refreshButton = button('↻', 'icon-button');
   labelButton(refreshButton, 'Refresh widget data');
   heading.append(locationLabel, refreshButton);
+  if (weather) {
+    const map = button('Map');
+    map.addEventListener('click', () => {
+      const owner = ownerLayout(widget);
+      const current = owner.widgets.find(entry => entry.type === 'weathermap');
+      if (current) {
+        current.minimized = false;
+        drawWidgets();
+        cards.get(current.id)?.scrollIntoView({ block: 'nearest' });
+        save();
+      } else {
+        addWidget('weathermap', null, owner);
+        cards.get(owner.widgets.find(entry => entry.type === 'weathermap')?.id)?.scrollIntoView({ block: 'nearest' });
+      }
+    });
+    heading.append(map);
+  }
   const result = node('div');
   const error = node('p', 'widget-error');
   error.hidden = true;

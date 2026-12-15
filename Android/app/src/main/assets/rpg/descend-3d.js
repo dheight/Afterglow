@@ -1750,7 +1750,10 @@ window.AfterglowDescend3D = (() => {
     const stamina = meter('Stamina', '#71b398');
     const wardenHealth = meter('Warden', '#b38764');
     header.append(title, campaign, replay);
-    root.append(header, meters, canvas, status, controls);
+    const touch = window.AfterglowTouch;
+    const touchPanel = touch.controls(canvas, node, button, [...touch.movement,
+      ['Strike', 'j', 'KeyJ'], ['Dodge', ' ', 'Space']]);
+    root.append(header, meters, canvas, touchPanel, status, controls);
     content.replaceChildren(root);
     const ctx = canvas.getContext('2d');
     const held = new Set();

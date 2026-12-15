@@ -3,43 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; media-src https:; base-uri 'none'; form-action 'none'; connect-src 'self'">
   <title>Afterglow Overlay</title>
   <link rel="stylesheet" href="overlay.css">
   <link rel="stylesheet" href="extras.css">
   <link rel="stylesheet" href="quake-globe.css">
-  <link rel="stylesheet" href="lifx-room.css">
-  <link rel="stylesheet" href="stem-mixer.css">
   <link rel="stylesheet" href="apartment-topology.css">
   <link rel="stylesheet" href="crypto-widget.css">
   <link rel="stylesheet" href="finance-widgets.css">
   <link rel="stylesheet" href="steam-widgets.css">
   <link rel="stylesheet" href="internet-radio.css">
   <link rel="stylesheet" href="police-scanner.css">
-  <link rel="stylesheet" href="lan-widgets.css">
   <link rel="stylesheet" href="arcade/widget.css">
   <script defer src="groups.js"></script>
-  <script defer src="zwave-widget.js"></script>
-  <script defer src="local-widgets.js"></script>
   <script defer src="quake-land.js"></script>
   <script defer src="map-boundaries.js"></script>
   <script defer src="quake-globe.js"></script>
   <script defer src="public-widgets.js"></script>
   <script defer src="map-feed-widgets.js"></script>
-  <script defer src="room-sampling.js"></script>
   <script defer src="lifx-room-layout.js"></script>
-  <script defer src="room-concert.js"></script>
-  <script defer src="room-music.js"></script>
-  <script defer src="lifx-room.js"></script>
-  <script defer src="stem-mixer.js"></script>
   <script defer src="apartment-topology.js"></script>
   <script defer src="space-widget.js"></script>
   <script defer src="air-traffic.js"></script>
-  <script defer src="file-browser.js"></script>
   <script defer src="finance-widgets.js"></script>
   <script defer src="steam-widgets.js"></script>
   <script defer src="internet-radio.js"></script>
   <script defer src="police-scanner.js"></script>
+  <script defer src="android-touch.js"></script>
   <script defer src="rpg/content.js"></script>
   <script defer src="rpg/engine.js"></script>
   <script defer src="rpg/descend-3d.js"></script>
@@ -62,13 +52,14 @@
   <script defer src="widget-catalog.js"></script>
   <script defer src="crypto-widget.js"></script>
   <link rel="stylesheet" href="android.css">
+  <script defer src="android-feeds.js"></script>
   <script defer src="android-api.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body class="android-dashboard" data-theme="nord">
   <div id="backdrop" aria-hidden="true"></div>
   <header class="overlay-bar">
-    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow <span class="build-version" title="Triple-click to toggle Private Mode" aria-label="Version 1.4.0; triple-click to toggle Private Mode">1.4.0</span></strong></div><span id="private-mode-indicator" role="status" hidden>PRIVATE MODE</span></div>
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow <span class="build-version" title="Triple-click to toggle Private Mode" aria-label="Version 1.4.1; triple-click to toggle Private Mode">1.4.1</span></strong></div><span id="private-mode-indicator" role="status" hidden>PRIVATE MODE</span></div>
     <nav class="layouts" aria-label="Layouts">
       <div id="layout-tabs" role="tablist" aria-label="Layouts"></div>
       <div class="layout-actions">
