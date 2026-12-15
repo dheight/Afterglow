@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; media-src https:; base-uri 'none'; form-action 'none'; connect-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; media-src https:; frame-src https://www.redgifs.com/ifr/; base-uri 'none'; form-action 'none'; connect-src 'self'">
   <title>Afterglow Overlay</title>
   <link rel="stylesheet" href="overlay.css">
   <link rel="stylesheet" href="extras.css">
@@ -53,13 +53,14 @@
   <script defer src="crypto-widget.js"></script>
   <link rel="stylesheet" href="android.css">
   <script defer src="android-feeds.js"></script>
+  <script defer src="android-redgifs.js"></script>
   <script defer src="android-api.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body class="android-dashboard" data-theme="nord">
   <div id="backdrop" aria-hidden="true"></div>
   <header class="overlay-bar">
-    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow <span class="build-version" title="Triple-click to toggle Private Mode" aria-label="Version 1.4.1; triple-click to toggle Private Mode">1.4.1</span></strong></div><span id="private-mode-indicator" role="status" hidden>PRIVATE MODE</span></div>
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow <span class="build-version" title="Triple-click to toggle Private Mode" aria-label="Version 1.4.2; triple-click to toggle Private Mode">1.4.2</span></strong></div><span id="private-mode-indicator" role="status" hidden>PRIVATE MODE</span></div>
     <nav class="layouts" aria-label="Layouts">
       <div id="layout-tabs" role="tablist" aria-label="Layouts"></div>
       <div class="layout-actions">

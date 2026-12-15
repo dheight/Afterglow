@@ -16,9 +16,18 @@
   }
 
   async function feedFetch(url, options = {}) {
+    const headers = {};
+    if (new URL(url).hostname === 'api.redgifs.com') {
+      const source = new Headers(options.headers);
+      for (const name of ['Authorization', 'x-customheader']) {
+        const value = source.get(name);
+        if (value) headers[name] = value;
+      }
+    }
     return fetch('/public-feed?' + new URLSearchParams({ url }), {
       signal: options.signal ?? AbortSignal.timeout(10000),
       credentials: 'omit',
+      headers,
     });
   }
 
@@ -47,6 +56,7 @@
   const finance = feeds.createFinanceData(network);
   const steam = feeds.createSteamWidgetData(network);
   const crypto = feeds.createCryptoData({ jsonFetch, demoKey: '' });
+  const redgifs = window.AfterglowAndroidRedgifs(network);
   const handlers = {
     airtraffic: airTraffic,
     financeStocks: finance.stocks, financeTreasury: finance.treasury,
@@ -54,6 +64,7 @@
     steamPlayerCount: args => steam.playerCount(args?.appId),
     steamPlayerHistory: args => ({ history: steam.playerHistory(args?.appId) }),
     cryptoMarkets: crypto.markets, cryptoChart: crypto.chart,
+    redgifsSlideshow: redgifs.search, redgifsCategories: () => ({ categories: redgifs.categories() }),
     radioMetadata: () => ({ available: false }),
     jellyfinThemeArtwork: () => ({}),
   };

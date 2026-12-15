@@ -59,6 +59,9 @@ body.android-dashboard { grid-template-rows: auto minmax(0, 1fr); }
 .android-dashboard .calendar-local-form input { flex: 1 1 140px; min-width: 0; }
 .android-dashboard .calendar-day-cell { min-height: 36px; }
 .android-dashboard .calendar-selected-event button { width: fit-content; }
+.android-dashboard [data-widget-type="redditslideshow"]:not(.minimized) { height: clamp(440px, 72dvh, 680px) !important; }
+.android-dashboard .redgifs-slideshow-player { min-height: 160px; }
+.android-dashboard .redgifs-category-popover { position: static; width: 100%; max-height: 210px; }
 .android-dashboard .widget-content :is(.quake-globe-canvas, .air-map, .prototype-arcade-stage canvas) { touch-action: none; }
 .android-dashboard .widget-content :is(.feed-toolbar, .space-hud-tools, .quake-globe-controls) button { min-height: 40px; }
 .android-dashboard .android-arcade-controls { display: flex; align-items: flex-start; gap: 10px; padding-block: 4px; }

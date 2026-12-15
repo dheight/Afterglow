@@ -37,7 +37,7 @@ const registry = {
 const androidWidgets = [
   'weather', 'clock', 'notes', 'focus', 'stopwatch', 'todo', 'briefing', 'calendar', 'descend', 'descend-3d',
   'prototype-arcade', 'news', 'crypto', 'airquality', 'weatheralerts', 'quakes', 'githubstatus', 'releases',
-  'rss', 'rss-ars', 'rss-twiv', 'rss-bbc', 'rss-verge', 'weathermap', 'space', 'airtraffic',
+  'rss', 'rss-ars', 'rss-twiv', 'rss-bbc', 'rss-verge', 'weathermap', 'space', 'airtraffic', 'redditslideshow',
   'stocks', 'treasury', 'steam', 'internet-radio', 'police-scanner', 'apartment-topology',
 ];
 for (const type of Object.keys(registry)) {

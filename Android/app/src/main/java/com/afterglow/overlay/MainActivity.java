@@ -37,7 +37,7 @@ public final class MainActivity extends Activity {
                 Uri url = request.getUrl();
                 if (!"appassets.androidplatform.net".equals(url.getHost()) || !"https".equals(url.getScheme())) return null;
                 if (!"GET".equals(request.getMethod()) || url.getPort() != -1) return missing();
-                if ("/public-feed".equals(url.getPath())) return PublicFeeds.fetch(url);
+                if ("/public-feed".equals(url.getPath())) return PublicFeeds.fetch(url, request.getRequestHeaders());
                 return asset(url.getEncodedPath());
             }
 

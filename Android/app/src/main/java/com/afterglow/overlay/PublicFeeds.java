@@ -10,6 +10,7 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.Map;
 
 final class PublicFeeds {
     private static final int MAX_BYTES = 5 * 1024 * 1024;
@@ -28,7 +29,8 @@ final class PublicFeeds {
         "store.steampowered.com/charts/mostplayed/", "store.steampowered.com/feeds/news/collection/",
         "api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/",
         "api.coingecko.com/api/v3/", "api.coinpaprika.com/v1/",
-        "hacker-news.firebaseio.com/v0/"
+        "hacker-news.firebaseio.com/v0/", "api.redgifs.com/v2/auth/temporary",
+        "api.redgifs.com/v2/gifs/search", "api.redgifs.com/v2/niches/", "api.redgifs.com/v2/users/"
     };
 
     private static boolean allowed(URI uri) {
@@ -42,7 +44,7 @@ final class PublicFeeds {
         return false;
     }
 
-    static WebResourceResponse fetch(Uri route) {
+    static WebResourceResponse fetch(Uri route, Map<String, String> headers) {
         HttpURLConnection connection = null;
         try {
             String target = route.getQueryParameter("url");
@@ -53,8 +55,21 @@ final class PublicFeeds {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(5000);
             connection.setReadTimeout(7000);
-            connection.setRequestProperty("User-Agent", "AfterglowAndroid/1.4.1");
+            connection.setRequestProperty("User-Agent", "AfterglowAndroid/1.4.2");
             connection.setRequestProperty("Accept", "application/json, application/xml, text/xml, text/html");
+            if ("api.redgifs.com".equals(destination.getHost())) {
+                connection.setRequestProperty("Referer", "https://www.redgifs.com/");
+                connection.setRequestProperty("Origin", "https://www.redgifs.com");
+                for (Map.Entry<String, String> header : headers.entrySet()) {
+                    String name = header.getKey(), value = header.getValue();
+                    if ("Authorization".equalsIgnoreCase(name) && value.matches("Bearer [A-Za-z0-9._~+/-]{1,8192}=*")) {
+                        connection.setRequestProperty("Authorization", value);
+                    }
+                    if ("x-customheader".equalsIgnoreCase(name) && value.startsWith("https://www.redgifs.com/") && value.length() <= 1500) {
+                        connection.setRequestProperty("x-customheader", value);
+                    }
+                }
+            }
             if ("api.nasdaq.com".equals(destination.getHost())) {
                 connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
                 connection.setRequestProperty("Referer", "https://www.nasdaq.com/");
