@@ -1,0 +1,60 @@
+.widget-content:has(.apartment-topology) { overflow:hidden; padding:0; }
+.apartment-topology {
+  height:100%; min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr);
+  gap:8px; padding:10px; box-sizing:border-box; color:var(--text); overflow:hidden;
+  --topology-floor-a:#31566b; --topology-floor-b:#1b2b43;
+}
+.apartment-topology-toolbar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0; }
+.apartment-topology-toolbar select,.apartment-topology-toolbar button,.apartment-topology-inspector input,
+.apartment-topology-inspector select { min-width:0; font-size:11px; padding:5px 7px; }
+.apartment-topology-toolbar .apartment-topology-status { margin-left:auto; color:var(--muted); font-size:11px; min-width:130px; flex:1; text-align:right; }
+.apartment-topology-body { display:grid; grid-template-columns:minmax(225px,clamp(225px,20vw,300px)) minmax(0,1fr); gap:10px; min-height:0; }
+.apartment-topology-stage { position:relative; min-width:0; min-height:0; overflow:hidden; border:1px solid var(--line); border-radius:10px;
+  background:radial-gradient(ellipse at 50% 42%,rgba(54,90,112,.25),rgba(10,18,30,.5)); }
+.apartment-topology-map { width:100%; height:100%; min-height:320px; display:block; touch-action:none; user-select:none; cursor:grab; }
+.apartment-topology-map:active { cursor:grabbing; }
+.apartment-topology-shell { fill:rgba(16,25,40,.9); stroke:var(--accent); stroke-width:2; }
+.apartment-topology-outer-wall { fill:rgba(120,183,196,.18); stroke:rgba(168,218,222,.62); stroke-width:1.2; }
+.apartment-topology-wall { fill:rgba(113,166,179,.22); stroke:rgba(156,205,211,.48); stroke-width:.8; }
+.apartment-topology-wall.exterior { fill:rgba(113,166,179,.3); stroke:rgba(183,227,231,.74); stroke-width:1.1; }
+.apartment-topology-wall-cap { stroke:rgba(177,224,225,.68); stroke-width:1.1; pointer-events:none; }
+.apartment-topology-room { stroke:rgba(173,215,219,.24); stroke-width:.7; }
+.apartment-topology-room-label { fill:rgba(235,245,250,.88); font:600 13px system-ui,sans-serif; paint-order:stroke; stroke:rgba(14,23,37,.8); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
+.apartment-topology-wall-line { stroke:rgba(180,220,224,.28); stroke-width:1; pointer-events:none; }
+.apartment-topology-node { cursor:grab; outline:none; }
+.apartment-topology-node:active { cursor:grabbing; }
+.apartment-topology-hit { fill:transparent; stroke:transparent; pointer-events:all; }
+.apartment-topology-solid-face { stroke:rgba(224,246,255,.76); stroke-width:.7; vector-effect:non-scaling-stroke; }
+.apartment-topology-solid .solid-top { fill:#72b8d0; }
+.apartment-topology-solid .solid-front { fill:#376887; }
+.apartment-topology-solid .solid-side { fill:#23445f; }
+.apartment-topology-node.node-jack .apartment-topology-solid .solid-top { fill:#65dfcc; }
+.apartment-topology-node.node-jack .apartment-topology-solid .solid-front { fill:#247f7b; }
+.apartment-topology-node.node-light .apartment-topology-light-solid { fill:#ffd16b; stroke:#fff2b8; stroke-width:1; filter:drop-shadow(0 0 5px #ffba45); }
+.apartment-topology-node-title { fill:#f3f7fb; font:650 10px system-ui,sans-serif; paint-order:stroke; stroke:rgba(12,20,31,.96); stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
+.apartment-topology-node.selected .apartment-topology-solid-face,.apartment-topology-node.selected .apartment-topology-light-solid { stroke:#fff; stroke-width:2; }
+.apartment-topology-cable { fill:none; stroke:#70e0d2; stroke-width:3; filter:drop-shadow(0 0 4px rgba(112,224,210,.62)); pointer-events:stroke; cursor:pointer; }
+.apartment-topology-cable.cable-hdmi { stroke:#f4b44c; filter:drop-shadow(0 0 4px rgba(244,180,76,.55)); }
+.apartment-topology-cable.cable-usb { stroke:#60a5fa; filter:drop-shadow(0 0 4px rgba(96,165,250,.55)); }
+.apartment-topology-cable.cable-wifi { stroke:#a78bfa; stroke-dasharray:7 7; filter:drop-shadow(0 0 4px rgba(167,139,250,.55)); }
+.apartment-topology-cable-label { fill:#d7e4f1; font:10px system-ui,sans-serif; paint-order:stroke; stroke:rgba(12,19,31,.95); stroke-width:3px; pointer-events:none; }
+.apartment-topology-link-focus { fill:none; stroke:#fff; stroke-width:2; stroke-dasharray:4 4; pointer-events:none; }
+.apartment-topology-inspector { display:flex; flex-direction:column; gap:8px; min-height:0; overflow:auto; padding:9px; border:1px solid var(--line); border-radius:9px; background:rgba(14,23,37,.5); }
+.apartment-topology-inspector strong { color:var(--accent); font-size:12px; }
+.apartment-topology-device-list { display:grid; align-content:start; gap:4px; min-height:0; overflow:auto; }
+.apartment-topology-device-list button { width:100%; min-width:0; overflow:hidden; text-align:left; text-overflow:ellipsis; white-space:nowrap; font-size:10px; padding:4px 6px; }
+.apartment-topology-device-list button[aria-pressed="true"] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 15%,var(--surface)); }
+.apartment-topology-room-group { display:grid; gap:3px; }
+.apartment-topology-room-heading { position:sticky; top:0; z-index:1; padding:4px 2px; background:rgba(14,23,37,.96); }
+.apartment-topology-link-item { color:#9bded5; }
+.apartment-topology-name { width:100%; }
+@media (max-width:760px) {
+  .apartment-topology-body { grid-template-columns:190px minmax(0,1fr); gap:6px; }
+  .apartment-topology { padding:6px; gap:6px; }
+  .apartment-topology-toolbar .apartment-topology-status { flex-basis:100%; text-align:left; margin:0; }
+}
+@media (max-width:520px) {
+  .apartment-topology-body { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  .apartment-topology-inspector { max-height:160px; }
+  .apartment-topology-map { min-height:230px; }
+}

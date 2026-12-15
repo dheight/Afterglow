@@ -1,0 +1,46 @@
+.steam-dashboard,.ggdeals-dashboard { display:flex; flex-direction:column; gap:7px; min-width:0; min-height:0; height:100%; }
+.steam-tabs { display:flex; flex-wrap:wrap; gap:4px; }
+.steam-tabs button { padding:3px 7px; font-size:11px; }
+.steam-tabs button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); }
+.steam-chart-refresh { align-self:flex-start; font-size:10px; }
+.steam-chart-refresh[hidden] { display:none; }
+.steam-status,.ggdeals-status,.ggdeals-key-status { flex:none; font-size:10px; }
+.steam-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:6px; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; align-content:start; }
+.steam-game-card { display:flex; flex-direction:column; gap:4px; min-width:0; padding:5px; border:1px solid var(--line); border-radius:6px; background:var(--shade); }
+.steam-chart-rank { align-self:flex-start; padding:2px 6px; border:1px solid var(--line); border-radius:99px; color:var(--accent); font-size:10px; font-weight:750; font-variant-numeric:tabular-nums; }
+.steam-game-image { display:block; width:100%; aspect-ratio:460/215; object-fit:cover; border-radius:4px; background:var(--surface); }
+.steam-game-title { min-width:0; font-size:12px; font-weight:650; line-height:1.2; overflow-wrap:anywhere; }
+.steam-live-count { display:block; color:var(--accent); font-size:10px; font-weight:600; }
+.steam-player-history { display:grid; grid-template-rows:30px auto; gap:2px; margin:0; color:var(--accent); }
+.steam-player-history svg { width:100%; height:30px; overflow:visible; }
+.steam-player-history figcaption { color:var(--muted); font-size:9px; line-height:1.2; }
+.steam-history-link { font-size:10px; }
+.steam-peak-today { color:var(--muted); font-size:10px; }
+.steam-game-details,.steam-game-links { display:flex; align-items:center; flex-wrap:wrap; gap:4px 7px; font-size:10px; }
+.steam-discount { color:#8de0b0; }
+.steam-original-price { color:var(--muted); }
+.steam-game-links a { color:var(--muted); font-size:10px; }
+.steam-news-heading { display:block; margin:2px 0; }
+.steam-news-list { display:flex; flex-direction:column; gap:5px; align-content:stretch; }
+.steam-news-card { display:grid; grid-template-columns:minmax(86px,30%) minmax(0,1fr); align-items:start; gap:7px; min-width:0; padding:5px; border:1px solid var(--line); border-radius:5px; background:var(--shade); }
+.steam-news-card:not(:has(.steam-news-image)) { grid-template-columns:minmax(0,1fr); }
+.steam-news-image { display:block; width:100%; max-height:100px; aspect-ratio:16/9; object-fit:cover; border-radius:3px; background:var(--surface); }
+.steam-news-body { display:grid; align-content:start; gap:3px; min-width:0; }
+.steam-news-link { display:block; font-size:11px; font-weight:650; line-height:1.2; }
+.steam-news-byline { color:var(--muted); font-size:9px; }
+.steam-news-summary { margin:0; color:var(--muted); font-size:10px; line-height:1.25; }
+.ggdeals-controls { display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; gap:4px; }
+.ggdeals-controls input { min-width:0; }
+.ggdeals-key-form { display:flex; gap:5px; }
+.ggdeals-key-form[hidden] { display:none; }
+.ggdeals-key-form input { flex:1 1 auto; min-width:0; }
+.ggdeals-apps { display:flex; flex-wrap:wrap; gap:4px; }
+.ggdeals-app-chip { display:inline-flex; align-items:center; gap:3px; border:1px solid var(--line); border-radius:5px; padding:2px 4px; font-size:10px; }
+.ggdeals-app-chip button { padding:0 4px; min-width:16px; }
+.ggdeals-list { display:grid; gap:5px; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.ggdeals-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 7px; padding:6px; border:1px solid var(--line); border-radius:5px; background:var(--shade); }
+.ggdeals-title { min-width:0; overflow-wrap:anywhere; font-size:12px; font-weight:650; }
+.ggdeals-row small { grid-column:1/-1; font-size:10px; }
+.ggdeals-price { color:var(--accent); font-size:11px; }
+.ggdeals-attribution { flex:none; align-self:flex-start; font-size:10px; color:var(--muted); }
+@media(max-width:380px) { .ggdeals-controls { grid-template-columns:minmax(0,1fr) auto; } .ggdeals-controls select { min-width:0; width:100%; } }

@@ -1,0 +1,50 @@
+body.android-dashboard { grid-template-rows: auto minmax(0, 1fr); }
+
+.android-dashboard .overlay-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  padding: 6px 10px;
+}
+.android-dashboard .toolbar { grid-column: 2; grid-row: 1; gap: 4px; }
+.android-dashboard .layouts { grid-column: 1 / -1; justify-content: space-between; }
+.android-dashboard .overlay-bar .icon-button,
+.android-dashboard .overlay-bar button:not(.icon-button) { min-height: 40px; }
+.android-dashboard .overlay-bar .icon-button { min-width: 40px; }
+.android-dashboard .brand strong { font-size: 15px; }
+
+.android-dashboard #workspace { overflow: auto; overscroll-behavior: contain; }
+.android-dashboard #canvas-scene {
+  position: relative;
+  inset: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+  gap: 12px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 12px;
+  transform: none !important;
+}
+.android-dashboard #canvas-scene .widget {
+  position: relative;
+  inset: auto !important;
+  width: 100% !important;
+  min-width: 0;
+}
+.android-dashboard #canvas-scene .widget.minimized { height: 46px !important; }
+.android-dashboard #canvas-scene .widget[data-widget-type="descend"] {
+  grid-column: 1 / -1;
+  height: clamp(550px, 81dvh, 820px) !important;
+}
+.android-dashboard .widget-titlebar { cursor: default; touch-action: auto; height: 44px; flex-basis: 44px; }
+.android-dashboard .widget-controls .icon-button { width: 38px; height: 38px; }
+.android-dashboard #widget-menu { top: 104px; right: 10px; max-height: calc(100dvh - 116px); }
+
+.android-dashboard :is(.canvas-zoom-control, #canvas-fit-all, #shortcut-label, #overlay-hide,
+  #settings-connections, #connections-section, fieldset:has(#shortcut-form),
+  #media-pick, .setting-row:has(#media-pick), option[value="media"], .setting-row:has(#widget-snap-grid),
+  .setting-row:has(#restore-titles), .layout-region, .resize-grip, .title-reveal,
+  [data-widget-action="lock"], [data-widget-action="hide-title"], [data-widget-action="pop-out"]) {
+  display: none !important;
+}
