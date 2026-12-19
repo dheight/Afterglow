@@ -55,12 +55,13 @@
   <script defer src="android-feeds.js"></script>
   <script defer src="android-redgifs.js"></script>
   <script defer src="android-api.js"></script>
+  <script defer src="dashboard-touch.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body class="android-dashboard" data-theme="nord">
   <div id="backdrop" aria-hidden="true"></div>
   <header class="overlay-bar">
-    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow <span class="build-version" title="Triple-click to toggle Private Mode" aria-label="Version 1.4.2; triple-click to toggle Private Mode">1.4.2</span></strong></div><span id="private-mode-indicator" role="status" hidden>PRIVATE MODE</span></div>
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow <span class="build-version" title="Triple-click to toggle Private Mode" aria-label="Version 1.4.3; triple-click to toggle Private Mode">1.4.3</span></strong></div><span id="private-mode-indicator" role="status" hidden>PRIVATE MODE</span></div>
     <nav class="layouts" aria-label="Layouts">
       <div id="layout-tabs" role="tablist" aria-label="Layouts"></div>
       <div class="layout-actions">
@@ -83,6 +84,11 @@
       <kbd id="shortcut-label" title="Toggle overlay">Shift + Tab</kbd>
       <button type="button" class="icon-button" id="settings-open" title="Settings" aria-label="Settings">⚙</button>
       <button type="button" class="icon-button" id="overlay-hide" title="Hide overlay" aria-label="Hide overlay">×</button>
+    </div>
+    <div class="dashboard-zoom" role="group" aria-label="Dashboard zoom">
+      <button type="button" id="dashboard-zoom-out" aria-label="Zoom out">−</button>
+      <button type="button" id="dashboard-zoom-reset" aria-label="Reset dashboard zoom">100%</button>
+      <button type="button" id="dashboard-zoom-in" aria-label="Zoom in">＋</button>
     </div>
   </header>
   <main id="workspace" aria-label="Widget workspace">

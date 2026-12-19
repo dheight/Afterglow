@@ -8,6 +8,8 @@ body.android-dashboard { grid-template-rows: auto minmax(0, 1fr); }
 }
 .android-dashboard .toolbar { grid-column: 2; grid-row: 1; gap: 4px; }
 .android-dashboard .layouts { grid-column: 1 / -1; justify-content: space-between; }
+.android-dashboard .dashboard-zoom { display: flex; gap: 2px; grid-column: 1; grid-row: 3; }
+.android-dashboard .dashboard-zoom button { min-width: 44px; padding-inline: 5px; }
 .android-dashboard .overlay-bar .icon-button,
 .android-dashboard .overlay-bar button:not(.icon-button) { min-height: 44px; }
 .android-dashboard .overlay-bar .icon-button { min-width: 44px; }
@@ -21,7 +23,7 @@ body.android-dashboard { grid-template-rows: auto minmax(0, 1fr); }
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 12px;
-  max-width: 1200px;
+  width: var(--dashboard-width, 100%);
   margin: 0 auto;
   padding: 12px;
   transform: none !important;
@@ -29,7 +31,7 @@ body.android-dashboard { grid-template-rows: auto minmax(0, 1fr); }
 .android-dashboard #canvas-scene .widget {
   position: relative;
   inset: auto !important;
-  width: 100% !important;
+  width: var(--dashboard-card-width, 100%) !important;
   min-width: 0;
 }
 .android-dashboard #canvas-scene .widget.minimized { height: 46px !important; }
@@ -41,6 +43,25 @@ body.android-dashboard { grid-template-rows: auto minmax(0, 1fr); }
   grid-column: 1 / -1;
   height: auto !important;
 }
+.android-dashboard #canvas-scene .widget[data-dashboard-sized]:not(.minimized) {
+  height: var(--dashboard-card-height) !important;
+  min-height: 0;
+}
+.android-dashboard .dashboard-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  touch-action: none;
+  color: var(--text);
+  background: var(--surface);
+}
+.android-dashboard .widget.minimized .dashboard-resize { display: none; }
+.android-dashboard .widget:not(.minimized) .widget-content { margin-bottom: 26px; }
+.android-dashboard .widget[data-widget-type="prototype-arcade"][data-dashboard-sized] .widget-content { overflow: auto; }
 .android-dashboard .widget[data-widget-type="prototype-arcade"] .widget-content { overflow: visible; }
 .android-dashboard .prototype-arcade-stage { flex: none; width: 100%; aspect-ratio: 16 / 9; }
 .android-dashboard .widget-titlebar { cursor: default; touch-action: auto; height: 44px; flex-basis: 44px; }
@@ -87,6 +108,7 @@ body.android-dashboard { grid-template-rows: auto minmax(0, 1fr); }
   .android-dashboard .overlay-bar { grid-template-columns: auto minmax(0, 1fr) auto; }
   .android-dashboard .layouts { grid-column: 2; grid-row: 1; }
   .android-dashboard .toolbar { grid-column: 3; }
+  .android-dashboard .dashboard-zoom { grid-row: 2; }
   .android-dashboard .prototype-arcade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 30%); align-items: start; }
   .android-dashboard .prototype-arcade > :not(.prototype-arcade-stage,.android-arcade-controls) { grid-column: 1 / -1; }
   .android-dashboard .prototype-arcade-stage { grid-column: 1; }

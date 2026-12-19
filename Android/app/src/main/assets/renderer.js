@@ -1048,6 +1048,7 @@ function applyGeometry(card, widget, current = ownerLayout(widget)) {
   card.style.top = `${y}px`;
   card.style.width = `${width}px`;
   card.style.height = `${height}px`;
+  window.AfterglowDashboardTouch.applySize(card, widget.extra?.dashboardSize);
 }
 
 function setBackquoteHeld(held) {
@@ -1343,15 +1344,11 @@ function createCard(widget) {
   const reveal = node('div', 'title-reveal');
   reveal.setAttribute('aria-hidden', 'true');
   const content = node('div', 'widget-content');
-  const grips = ['n','ne','e','se','s','sw','w','nw'].map((edge) => {
-    const grip = node('div', 'resize-grip');
-    grip.dataset.edge = edge;
-    grip.setAttribute('aria-hidden', 'true');
-    grip.addEventListener('pointerdown', (event) => startGesture(event, card, widget, 'resize'));
-    grip.addEventListener('lostpointercapture', finishGesture);
-    return grip;
-  });
-  card.append(content, reveal, ...grips);
+  const resize = button('↘', 'dashboard-resize');
+  resize.type = 'button';
+  resize.setAttribute('aria-label', 'Drag to resize widget. Press Enter to reset size.');
+  window.AfterglowDashboardTouch.resizeHandle(card, widget, resize, save);
+  card.append(content, reveal, resize);
   card.prepend(titlebar);
   card.addEventListener('pointerdown', () => bringForward(card));
   card.addEventListener('pointerdown', (event) => {
