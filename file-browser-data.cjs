@@ -6,7 +6,7 @@ const { basename, extname, isAbsolute, join, relative, sep } = require('node:pat
 const textExtensions = new Set(['.txt','.md','.log','.csv','.tsv','.json','.xml','.html','.js','.css','.py','.yaml','.yml','.ini','.toml','.cjs','.mjs','.ps1','.sql'])
 const textLimit = 512 * 1024
 
-function createFileBrowser({ mediaType, external }) {
+function createFileBrowser({ mediaType, external, readLastFolder = () => undefined, writeLastFolder = () => {} }) {
   const roots = new Map()
   async function choose(file) {
     const root = await realpath(file)
@@ -14,7 +14,25 @@ function createFileBrowser({ mediaType, external }) {
     const key = randomUUID()
     roots.set(key, root)
     if (roots.size > 64) roots.delete(roots.keys().next().value)
+    writeLastFolder(root)
     return { key, name: basename(root) || root }
+  }
+
+  async function preferredFolder(fallback) {
+    const remembered = readLastFolder()
+    if (typeof remembered === 'string' && remembered) {
+      try {
+        const canonical = await realpath(remembered)
+        if ((await stat(canonical)).isDirectory()) return canonical
+      } catch {}
+    }
+    const canonicalFallback = await realpath(fallback)
+    if (!(await stat(canonicalFallback)).isDirectory()) throw new Error('The Desktop folder is unavailable.')
+    return canonicalFallback
+  }
+
+  async function initial(fallback) {
+    return choose(await preferredFolder(fallback))
   }
 
   async function resolve(key, parts) {
@@ -72,7 +90,7 @@ function createFileBrowser({ mediaType, external }) {
     return resolve(key, encoded.map(decodeURIComponent))
   }
 
-  return {choose,list,preview,openExternal,media}
+  return {choose,initial,preferredFolder,list,preview,openExternal,media}
 }
 
 module.exports = { createFileBrowser }

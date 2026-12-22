@@ -1,0 +1,40 @@
+.police-scanner {
+  display:grid;
+  grid-template-rows:auto auto auto auto minmax(70px,1fr) auto;
+  gap:7px;
+  height:100%;
+  min-height:260px;
+  color:var(--ink);
+}
+.scanner-geography { display:grid; grid-template-columns:minmax(90px,.8fr) minmax(110px,1fr) auto; gap:5px; }
+.scanner-geography select,.scanner-geography button,.scanner-form input,.scanner-form select,.scanner-form button { min-width:0; padding:5px 7px; font-size:10px; }
+.scanner-note,.scanner-status { margin:0; color:var(--muted); font-size:10px; }
+.scanner-note { line-height:1.35; }
+.scanner-custom summary { width:max-content; max-width:100%; cursor:pointer; color:var(--accent); font-size:11px; }
+.scanner-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px; padding:6px 0 0; }
+.scanner-form input,.scanner-form select { width:100%; box-sizing:border-box; }
+.scanner-form input[type=url] { grid-column:1/-1; }
+.scanner-form button { white-space:nowrap; }
+.scanner-tabs { display:flex; gap:5px; }
+.scanner-tabs button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
+.scanner-list { display:grid; align-content:start; gap:5px; min-height:0; overflow:auto; scrollbar-width:thin; }
+.scanner-feed { display:grid; grid-template-columns:30px minmax(0,1fr) 30px; align-items:center; gap:7px; min-width:0; padding:6px; border:1px solid var(--line); border-radius:8px; background:rgba(255,255,255,.025); }
+.scanner-directory-feed { grid-template-columns:30px minmax(0,1fr); }
+.scanner-feed>button { min-width:28px; padding:3px; color:var(--accent); }
+.scanner-feed-info { display:grid; gap:2px; min-width:0; }
+.scanner-feed-info strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
+.scanner-feed-info small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:9px; }
+.scanner-empty { margin:5px; color:var(--muted); font-size:11px; }
+.scanner-current { display:grid; gap:5px; padding:8px; border:1px solid var(--line); border-radius:9px; background:rgba(11,19,31,.45); }
+.scanner-current-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--accent); font-size:13px; }
+.scanner-controls { display:grid; grid-template-columns:34px 34px minmax(90px,1fr); align-items:center; gap:6px; }
+.scanner-controls button { min-width:32px; padding:5px; }
+.scanner-volume-label { display:grid; grid-template-columns:auto minmax(50px,1fr); align-items:center; gap:8px; color:var(--muted); font-size:10px; }
+.scanner-volume-label input { width:100%; }
+.police-scanner audio[hidden],.police-scanner [hidden] { display:none!important; }
+@media (max-width:380px) {
+  .scanner-geography { grid-template-columns:1fr 1fr; }
+  .scanner-geography button { grid-column:1/-1; }
+  .scanner-form { grid-template-columns:1fr; }
+  .scanner-form input[type=url] { grid-column:auto; }
+}

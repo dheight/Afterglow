@@ -1,0 +1,18 @@
+# Engine and integration specification
+
+## Boundaries
+Use existing JS/TS conventions. Separate deterministic simulation from rendering, input, persistence and host adapters. Suggested modules: engine/core, generation, combat, inventory, progression, quests, AI, persistence; renderer; games/descend/content; widget adapters. Do not introduce a second Electron window manager. Use ROT.js for seeded generation, FOV and pathfinding if compatible; verify actual dependency license and pin version. Prefer Canvas 2D; introduce WebGL/PixiJS only after profiling. No copied GPL game code or assets without explicit license review. Keep third-party notices and asset provenance; use original or permissively licensed content.
+
+## State contract
+GameSession: schemaVersion, contentVersion, sessionId, seed, RNG state, turn, world, activeMapId, entities, playerId, inventory, equipment, quests, factions, unlocks, settings. Entity: stable id, position, glyphId, stats, effects, AI state. Map: seed, dimensions, tile types, discovered cells, persistent modifications. Item: instance id, definition id, rolled affixes, quantity. Content definitions are versioned data, not executable user scripts.
+
+Commands: move, wait, attack, cast, interact, equip, use, drop, craft, travel. Validate ownership, target, range, resources and turn eligibility before mutation. Invalid commands consume no turn. Simulation returns ordered events (move, damage, heal, death, loot, status, quest, transition). Rendering consumes events but never changes simulation. Seeded RNG only in simulation; cosmetic randomness separate. Stable iteration order; replay seed plus command log must reproduce state. No wall-clock dependency in turn resolution.
+
+## Widget lifecycle
+Single authoritative session per save; all views subscribe to immutable snapshots and dispatch commands through one controller. Main game widget is self-contained; optional synchronized inventory, character, map, quest and log widgets share sessionId. Pop-outs are views, not duplicate simulations. Multiple independent saves allowed; one writer per save. Closing a view does not delete saves. Hide pauses rendering/audio/input; no simulation when hidden. Resume without elapsed-time catchup. Resize uses device-pixel ratio and existing zoom/pan; game camera zoom must not alter overlay zoom. Focused game consumes only game bindings; preserve overlay shortcuts and text-entry behavior. Release subscriptions, animation frames, timers and audio on disposal. No global listeners leaking between widgets.
+
+## Persistence and security
+Use existing secure persistence bridge if suitable; otherwise atomic local saves via narrow validated IPC. No renderer filesystem access or weakened sandbox/context isolation. Store save data separately from widget layout settings. Save after committed turns (debounced), map transitions and orderly close; atomic temp/replace or transactional storage, previous-good backup, versioned migrations and validation. Corrupt saves recover from backup or report clearly; never silently overwrite. Serialize writes; prevent stale revisions. Bound map/entity counts and imported save sizes. No network required. Do not use eval or remote scripts.
+
+## Optional host features
+LIFX effects opt-in, off by default, rate limited, use existing service and never compete with screen sync; restore prior state only when ownership remains valid. Audio optional, muted when hidden. Theme adapter affects presentation only. Controller support via Gamepad API or existing input adapter; keyboard and mouse mandatory. All controls rebindable where host permits.

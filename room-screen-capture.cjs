@@ -13,12 +13,26 @@ function createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain, now 
   let active
   let frameListener
 
+  // Keep this IPC route registered for the controller lifetime. The capture
+  // renderer can have an invoke in flight while stop() tears its window down;
+  // removing/re-adding the route per capture makes that invoke fail with
+  // "No handler registered" and can kill the next capture attempt.
+  ipcMain.handle(FRAME_CHANNEL, (event, bitmap, producer) => {
+    const capture = active
+    const contents = capture?.window?.webContents
+    if (!contents || capture.failed || event.sender !== contents || event.senderFrame !== contents.mainFrame ||
+        !(bitmap instanceof Uint8Array) || bitmap.byteLength !== FRAME_BYTES) return false
+    capture.latest = { width: WIDTH, height: HEIGHT, bitmap, capturedAt: now(), producer: producer === 'frame' ? 'frame' : 'polling' }
+    capture.lastFrameAt = capture.latest.capturedAt
+    frameListener?.(capture.displayId)
+    return true
+  })
+
   function stop() {
     const capture = active
     active = undefined
     if (!capture?.window) return
     const { window, session } = capture
-    ipcMain.removeHandler(FRAME_CHANNEL)
     session.setDisplayMediaRequestHandler(null)
     if (!window.isDestroyed()) {
       const destroy = () => { if (!window.isDestroyed()) window.destroy() }
@@ -46,15 +60,7 @@ function createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain, now 
           sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
       const { webContents: contents } = window
       const { session } = contents
-      const receiveFrame = (event, bitmap, producer) => {
-        if (active !== capture || event.sender !== contents || event.senderFrame !== contents.mainFrame ||
-            !(bitmap instanceof Uint8Array) || bitmap.byteLength !== FRAME_BYTES) return
-        capture.latest = { width: WIDTH, height: HEIGHT, bitmap, capturedAt: now(), producer: producer === 'frame' ? 'frame' : 'polling' }
-        capture.lastFrameAt = capture.latest.capturedAt
-        frameListener?.(displayId)
-      }
       Object.assign(capture, { window, session })
-      ipcMain.handle(FRAME_CHANNEL, receiveFrame)
       session.setDisplayMediaRequestHandler((request, callback) => {
         if (active !== capture || request.frame !== contents.mainFrame || !request.videoRequested || request.audioRequested) {
           callback(null)
@@ -74,7 +80,7 @@ function createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain, now 
       window.once('closed', () => fail(capture))
       window.loadFile(join(__dirname, 'room-screen.html'))
         .then(() => active === capture && contents.executeJavaScript(
-          method === 'frame' ? 'startRoomScreenCapture(true)' : 'startRoomScreenCapture(false)', true))
+          `startRoomScreenCapture(${JSON.stringify(method)})`, true))
         .catch(() => fail(capture))
     } catch {
       fail(capture)

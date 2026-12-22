@@ -3,14 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data: overlay-media: https://cdn.arstechnica.net https://*.bbci.co.uk https://i.ytimg.com https://*.vox-cdn.com https://*.redd.it; media-src overlay-media: https://v.redd.it https://preview.redd.it https://i.redd.it; frame-src https://open.spotify.com https://www.redgifs.com/ifr/; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data: overlay-media: https://cdn.arstechnica.net https://*.bbci.co.uk https://i.ytimg.com https://*.vox-cdn.com https://*.steamstatic.com; media-src overlay-media: http: https:; frame-src 'self' https://open.spotify.com; base-uri 'none'; form-action 'none'; connect-src 'none'">
   <title>Afterglow Overlay</title>
   <link rel="stylesheet" href="overlay.css">
   <link rel="stylesheet" href="extras.css">
   <link rel="stylesheet" href="quake-globe.css">
+  <link rel="stylesheet" href="flight-terrain-view.css">
   <link rel="stylesheet" href="lifx-room.css">
+  <link rel="stylesheet" href="stem-mixer.css">
+  <link rel="stylesheet" href="apartment-topology.css">
   <link rel="stylesheet" href="crypto-widget.css">
+  <link rel="stylesheet" href="finance-widgets.css">
+  <link rel="stylesheet" href="steam-widgets.css">
+  <link rel="stylesheet" href="internet-radio.css">
+  <link rel="stylesheet" href="police-scanner.css">
   <link rel="stylesheet" href="lan-widgets.css">
+  <link rel="stylesheet" href="arcade/widget.css">
   <script defer src="groups.js"></script>
   <script defer src="zwave-widget.js"></script>
   <script defer src="local-widgets.js"></script>
@@ -20,21 +28,48 @@
   <script defer src="public-widgets.js"></script>
   <script defer src="map-feed-widgets.js"></script>
   <script defer src="room-sampling.js"></script>
+  <script defer src="lifx-room-layout.js"></script>
+  <script defer src="room-concert.js"></script>
+  <script defer src="room-music.js"></script>
   <script defer src="lifx-room.js"></script>
+  <script defer src="stem-mixer.js"></script>
+  <script defer src="apartment-topology.js"></script>
   <script defer src="space-widget.js"></script>
+  <script defer src="flight-terrain-view.js"></script>
   <script defer src="air-traffic.js"></script>
+  <script defer src="world-monitor.js"></script>
   <script defer src="file-browser.js"></script>
+  <script defer src="finance-widgets.js"></script>
+  <script defer src="steam-widgets.js"></script>
+  <script defer src="internet-radio.js"></script>
+  <script defer src="police-scanner.js"></script>
+  <script defer src="rpg/content.js"></script>
+  <script defer src="rpg/engine.js"></script>
+  <script defer src="rpg/descend-3d.js"></script>
+  <script defer src="rpg/widget.js"></script>
+  <script defer src="arcade/core.js"></script>
+  <script defer src="arcade/racing-3d.js"></script>
+  <script defer src="arcade/game-3d.js"></script>
+  <script defer src="arcade/survival-3d.js"></script>
+  <script defer src="arcade/expeditions-3d.js"></script>
+  <script defer src="arcade/platforms-3d.js"></script>
+  <script defer src="arcade/parkour-3d.js"></script>
+  <script defer src="arcade/strategy-3d.js"></script>
+  <script defer src="arcade/vendor/littlejs.js"></script>
+  <script defer src="arcade/race-renderer.js"></script>
+  <script defer src="arcade/widget.js"></script>
   <script defer src="extras.js"></script>
   <script defer src="seismic-ripple.js"></script>
   <script defer src="effects.js"></script>
   <script defer src="canvas.js"></script>
+  <script defer src="widget-catalog.js"></script>
   <script defer src="crypto-widget.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body data-theme="nord">
   <div id="backdrop" aria-hidden="true"></div>
   <header class="overlay-bar">
-    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow <span class="build-version">1.4.0</span></strong></div></div>
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow <span class="build-version" title="Triple-click to toggle Private Mode" aria-label="Version 1.4.0; triple-click to toggle Private Mode">1.4.0</span></strong></div><span id="private-mode-indicator" role="status" hidden>PRIVATE MODE</span></div>
     <nav class="layouts" aria-label="Layouts">
       <div id="layout-tabs" role="tablist" aria-label="Layouts"></div>
       <div class="layout-actions">
@@ -44,7 +79,15 @@
     </nav>
     <div class="toolbar">
       <button type="button" class="primary" id="widget-add" aria-expanded="false">＋ Widget</button>
-      <button type="button" id="canvas-reset" title="Reset canvas view · Left Alt + wheel to zoom · Middle drag or both buttons to pan" aria-label="Reset canvas view">100%</button>
+      <div class="canvas-zoom-control">
+        <button type="button" id="canvas-reset" aria-haspopup="dialog" aria-expanded="false" title="Click to adjust zoom · Right-click to reset to 100%" aria-label="Canvas zoom: 100 percent">100%</button>
+        <div id="canvas-zoom-popover" class="canvas-zoom-popover" role="dialog" aria-label="Adjust canvas zoom" hidden>
+          <label for="canvas-zoom-number">Canvas zoom <output id="canvas-zoom-value">100%</output></label>
+          <input id="canvas-zoom-number" type="number" min="1.56" max="6400" step="0.1" value="100" inputmode="decimal" aria-label="Canvas zoom percent">
+          <input id="canvas-zoom-slider" type="range" min="0" max="1000" step="1" value="500" aria-label="Canvas zoom slider">
+          <small>Right-click the percentage to reset to 100%.</small>
+        </div>
+      </div>
       <button type="button" class="icon-button" id="canvas-fit-all" title="Fit all layouts on the shared canvas" aria-label="Fit all layouts">▧</button>
       <kbd id="shortcut-label" title="Toggle overlay">Shift + Tab</kbd>
       <button type="button" class="icon-button" id="settings-open" title="Settings" aria-label="Settings">⚙</button>
@@ -60,7 +103,15 @@
   <dialog id="settings" class="panel">
     <header class="dialog-header"><div><h2>Settings</h2><button type="button" id="settings-connections">Connections</button></div><button id="settings-close" type="button" class="icon-button" aria-label="Close settings">×</button></header>
     <div class="settings-body">
+      <fieldset id="private-widget-settings" hidden><legend>Private Mode · regular widget visibility</legend><p class="widget-caption">Turn widgets off here to hide them in regular mode. Their layouts and settings are kept.</p><div id="private-widget-options"></div></fieldset>
       <fieldset><legend>Theme</legend><div id="theme-options" class="theme-options"></div></fieldset>
+      <fieldset><legend>Theme rotation</legend>
+        <label class="setting-row"><span>Rotate selected themes</span><input id="theme-rotation-enabled" type="checkbox"></label>
+        <label class="setting-row"><span>Order</span><select id="theme-rotation-mode"><option value="ordered">In order</option><option value="shuffle">Shuffle</option></select></label>
+        <label class="setting-row"><span>Time before next theme</span><input id="theme-rotation-interval" type="range" min="1" max="180" step="1"><output id="theme-rotation-interval-value"></output></label>
+        <label class="setting-row"><span>Color bleed duration</span><input id="theme-rotation-fade" type="range" min="2" max="12" step="1"><output id="theme-rotation-fade-value"></output></label>
+        <small>Mark themes with the cycle checkbox beside each theme. Stars pin favorites to the top.</small>
+      </fieldset>
       <fieldset><legend>Background</legend>
         <div class="field-grid"><label>Background type<select id="background-type"><option value="theme">Theme</option><option value="color">Solid color</option><option value="media">Picture, GIF or video</option></select></label><label>Solid color<input type="color" id="background-color" value="#111825"></label></div>
         <div class="setting-row"><span id="media-name">No media selected</span><button type="button" id="media-pick">Choose file</button></div>

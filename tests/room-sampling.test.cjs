@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { samplingRegion, screenPosition, contains, hitTestMarker } = require('../room-sampling.js')
+const { samplingRegion, samplingBands, samplingBandCount, screenPosition, tallLampScreenPreset, contains, hitTestMarker } = require('../room-sampling.js')
 const { sampleZone, createLifxRoomEngine } = require('../lifx-room-engine.cjs')
 
 test('explicit regions share clipped geometry, manual centers, and a physical circle on 16:9', () => {
@@ -25,6 +25,47 @@ test('TV-map hit testing selects the light under the pointer without hitting dis
   assert.equal(hitTestMarker(markers, .8, .7, 400, 225), 'light-b')
   assert.equal(hitTestMarker(markers, .5, .5, 400, 225), '')
   assert.equal(hitTestMarker(markers, .2, .3, 0, 225), '')
+})
+
+test('H6076 tall-lamp preset samples nearly the full screen height without changing its horizontal mapping', () => {
+  const fixture = { x: .42, y: .5, z: .4 }
+  const placement = { left: .2, right: .8, bottom: .1, top: .9 }
+  const profile = tallLampScreenPreset(fixture, placement)
+  assert.ok(Math.abs(profile.screenX - .3666667) < .001)
+  assert.equal(profile.screenY, .5)
+  assert.deepEqual(profile.sampleRegion, { shape: 'box', width: .32, height: .92 })
+  assert.equal(profile.screenProfile, 'govee-h6076-tall')
+  const region = samplingRegion({ ...fixture, ...profile }, placement)
+  assert.ok(Math.abs((region.bottom - region.top) - .92) < .001)
+})
+
+test('H6076 experimental zones divide the selected screen ROI evenly and allow either packet orientation', () => {
+  const fixture = { screenX: .62, screenY: .5, sampleRegion: { shape: 'box', width: .4, height: .8 } }
+  const placement = { left: 0, right: 1, bottom: 0, top: 1 }
+  const bottomFirst = samplingBands(fixture, placement, 1, 14, 'bottom')
+  const topFirst = samplingBands(fixture, placement, 1, 14, 'top')
+  assert.equal(bottomFirst.length, 14)
+  assert.ok(bottomFirst[0].y > bottomFirst.at(-1).y, 'packet index zero defaults to the bottom sample band')
+  assert.ok(topFirst[0].y < topFirst.at(-1).y, 'top-first reverses the vertical mapping')
+  assert.equal(bottomFirst[0].x, .62, 'all lamp zones share the selected screen-side horizontal placement')
+  assert.ok(Math.abs(bottomFirst[0].bottom - bottomFirst[0].top - .8 / 14) < 1e-10)
+  assert.equal(contains(bottomFirst[0], .62, bottomFirst[0].y), true)
+  assert.equal(contains(bottomFirst[0], .62, .5), false)
+  assert.throws(() => samplingBands(fixture, placement, 1, 55), /1 and 54/)
+})
+
+test('H6076 requested screen zones are capped by available analysis rows so no sample band is empty', () => {
+  const roi = { top: .04, bottom: .96 }
+  assert.equal(samplingBandCount(roi, 54, 54), 49, 'a 92%-height ROI in a 54-row frame has 49 distinct sample rows')
+  assert.equal(samplingBandCount({ top: .27, bottom: .73 }, 54, 54), 24, 'smaller sample scale reduces effective screen bands')
+  assert.equal(samplingBandCount(roi, 54, 14), 14, 'the default 14 zones remains unchanged')
+})
+
+test('H6076 segmented bands respect the user drawn circular sampling region', () => {
+  const fixture = { screenX: .5, screenY: .5, sampleRegion: { shape: 'circle', width: .8, height: .8 } }
+  const band = samplingBands(fixture, { left: 0, right: 1, bottom: 0, top: 1 }, 1, 4, 'bottom')[0]
+  assert.equal(contains(band, .5, band.y), true)
+  assert.equal(contains(band, .1, band.y), false, 'band samples stay clipped to a circular ROI')
 })
 
 test('explicit ROI never samples a hidden inset and narrow white regions remain white', () => {

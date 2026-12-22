@@ -1,0 +1,121 @@
+.terrain-map-frame {
+  display: block;
+  width: 100%;
+  height: clamp(230px, 70cqh, 1000px);
+  min-height: 230px;
+  border: 1px solid #385968;
+  border-radius: 5px;
+  background: #03060b;
+}
+.terrain-map-frame[hidden], .world-monitor .quake-globe[hidden] { display: none; }
+.world-monitor .terrain-map-frame, .air-traffic .terrain-map-frame { flex: 1 1 auto; }
+.air-terrain-layout {
+  display: flex;
+  min-height: 230px;
+  height: clamp(230px, 70cqh, 1000px);
+  gap: 4px;
+}
+.air-terrain-layout[hidden] { display: none; }
+.air-terrain-layout .terrain-map-frame { height: 100%; min-width: 0; min-height: 0; }
+.air-flight-sidebar {
+  flex: 0 0 clamp(112px, 25%, 240px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: #101b23;
+  border: 1px solid #385968;
+  border-radius: 5px;
+}
+.air-flight-sidebar[hidden] { display: none; }
+.air-terrain-layout.cockpit-layout { height: clamp(260px, 76cqh, 1100px); }
+.air-flight-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px; padding: 5px; }
+.air-flight-heading button { font-size: 10px; padding: 2px 4px; }
+.air-flight-rows { overflow: auto; }
+.air-flight-row {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 1px 4px;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid #29404c;
+  border-radius: 0;
+  padding: 5px;
+}
+.air-flight-row[aria-pressed="true"] { background: #29414a; color: #fcee0a; }
+.air-flight-icon { grid-row: span 2; color: #63e8f4; font-size: 19px; }
+.air-flight-row small { color: #9ebbc9; overflow: hidden; text-overflow: ellipsis; }
+
+/* Keep the map in the remaining widget space. */
+.widget-content:has(> .world-monitor) {
+  padding: 3px 4px;
+  overflow: hidden;
+  min-height: 0;
+}
+.widget-content > .world-monitor {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  height: 100%;
+  min-height: 0;
+}
+.world-monitor-header, .world-monitor .feed-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+}
+.world-monitor-header { gap: 4px 10px; }
+.world-monitor .world-location input {
+  flex: 0 1 92px;
+  width: 92px;
+  min-width: 55px;
+  padding: 3px 5px;
+  font-size: 11px;
+}
+.world-monitor .feed-toolbar button { padding: 3px 6px; font-size: 11px; }
+.world-monitor .world-layer-toggle::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--world-key);
+}
+.world-monitor > .widget-caption:not(.world-readout) {
+  flex: 0 0 auto;
+  font-size: 10px;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.world-monitor > .terrain-map-frame, .world-monitor > .quake-globe {
+  flex: 1 1 0;
+  min-height: 80px;
+  height: 0;
+}
+.world-monitor > .quake-globe:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.world-monitor .quake-globe-view { flex: 1 1 0; min-height: 50px; }
+.world-monitor .quake-globe-canvas { height: 100%; }
+.world-monitor .world-readout { font-size: 11px; line-height: 1.25; }
+.world-monitor .world-readout[hidden] { display: none; }
+.world-globe-north {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  padding: 3px 5px;
+  border: 1px solid #28727e;
+  border-radius: 12px;
+  background: #081119df;
+  color: #ff886d;
+  font: 10px ui-monospace, Consolas, monospace;
+  pointer-events: none;
+}

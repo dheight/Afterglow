@@ -8,7 +8,7 @@ const { runInNewContext } = require('node:vm')
 
 const captureSource = readFileSync(join(__dirname, '..', 'room-screen.js'), 'utf8')
 
-async function startCapture(frameDriven) {
+async function startCapture(captureMethod) {
   let now = 0
   let callback
   let poll
@@ -19,6 +19,8 @@ async function startCapture(frameDriven) {
   let pauses = 0
   let removals = 0
   let canvas
+  let constraints
+  let intervalMs
   const video = {
     pause() { pauses++ }, remove() { removals++ },
     play: async () => {}, readyState: 2,
@@ -35,13 +37,15 @@ async function startCapture(frameDriven) {
   runInNewContext(captureSource, {
     window,
     document: { body: { append() {} }, createElement: (tag) => tag === 'video' ? video : (canvas = { getContext: () => context }) },
-    navigator: { mediaDevices: { getDisplayMedia: async () => stream } },
+    navigator: { mediaDevices: { getDisplayMedia: async value => { constraints = value; return stream } } },
     HTMLMediaElement: { HAVE_CURRENT_DATA: 2 }, performance: { now: () => now },
-    setInterval(run) { poll = run; return 1 }, clearInterval() {},
+    setInterval(run, delay) { poll = run; intervalMs = delay; return 1 }, clearInterval() {},
   })
-  await window.startRoomScreenCapture(frameDriven)
+  await window.startRoomScreenCapture(captureMethod)
   return {
     packets,
+    constraints: () => constraints,
+    intervalMs: () => intervalMs,
     resources: () => ({ stops, pauses, removals, detached: video.srcObject === null, width: canvas.width, height: canvas.height }),
     stop: () => window.stopRoomScreenCapture(),
     frame(at) { now = at; callback() },
@@ -52,7 +56,7 @@ async function startCapture(frameDriven) {
 }
 
 test('stopping capture prevents further frame and polling publications', async () => {
-  const capture = await startCapture(true)
+  const capture = await startCapture('frame')
   capture.stop()
   capture.stop()
   capture.frame(33)
@@ -78,7 +82,7 @@ test('a stream arriving after cancellation is released without creating capture 
 })
 
 test('frame-driven capture skips queued frames and falls back to polling if callbacks stall', async () => {
-  const capture = await startCapture(true)
+  const capture = await startCapture('frame')
   capture.frame(33)
   assert.deepEqual(capture.packets, [{ bitmap: [128, 0, 255, 255], producer: 'frame' }])
   capture.setPixel([255, 0, 0, 255])
@@ -94,7 +98,30 @@ test('frame-driven capture skips queued frames and falls back to polling if call
 })
 
 test('legacy continuous capture still polls without video-frame callbacks', async () => {
-  const capture = await startCapture(false)
+  const capture = await startCapture('stream')
   capture.poll(33)
   assert.equal(capture.packets.at(-1).producer, 'polling')
+})
+
+test('continuous 60 fps requests 60 fps capture and polls on a 60 Hz timer', async () => {
+  const capture = await startCapture('stream60')
+  assert.equal(capture.constraints().video.frameRate.ideal, 60)
+  assert.equal(capture.constraints().video.frameRate.max, 60)
+  assert.ok(Math.abs(capture.intervalMs() - 1000 / 60) < .01)
+  capture.poll(17)
+  assert.equal(capture.packets.at(-1).producer, 'polling')
+})
+
+test('frame-driven 60 fps requests 60 fps capture and accepts new frames at 60 Hz', async () => {
+  const capture = await startCapture('frame60')
+  assert.equal(capture.constraints().video.frameRate.ideal, 60)
+  assert.equal(capture.constraints().video.frameRate.max, 60)
+  assert.ok(Math.abs(capture.intervalMs() - 1000 / 60) < .01)
+  capture.frame(0)
+  assert.equal(capture.packets.length, 1)
+  await capture.finishSend()
+  capture.frame(16)
+  assert.equal(capture.packets.length, 1, 'do not exceed the selected target rate')
+  capture.frame(17)
+  assert.equal(capture.packets.length, 2)
 })

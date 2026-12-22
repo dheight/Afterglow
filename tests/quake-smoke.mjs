@@ -30,11 +30,7 @@ const mock = `
       time: 1699990000000 },
   ];
   globalThis.openedUrl = '';
-  globalThis.redditRequests = [];
-  globalThis.redditPageRequests = [];
   globalThis.rssRequests = [];
-  globalThis.redditBatchRequests = [];
-  globalThis.redditSingleMediaRequests = [];
   globalThis.playbackCommands = [];
   globalThis.overlayAPI = {
     getHotkey: async () => 'Shift+Tab',
@@ -52,23 +48,6 @@ const mock = `
         const thumbnail = args.id === 'ars' ? 'https://cdn.arstechnica.net/fixture.jpg' : 'https://127.0.0.1/unsafe.jpg';
         return { xml: '<rss xmlns:media="http://search.yahoo.com/mrss/"><channel><item><title>' + args.id +
           ' fixture story</title><media:thumbnail url="' + thumbnail + '" /></item></channel></rss>' };
-      }
-      if (type === 'redditSlideshow') {
-        redditRequests.push(args.source);
-        redditPageRequests.push({ ...args });
-        if (args.source.includes('gone')) throw new Error('This feed is unavailable (HTTP 404).');
-        const entries = args.after
-          ? Array.from({ length: 30 }, (_, index) => '<entry><id>t3_more' + index + '</id><title>More slide ' + index +
-            '</title><media:thumbnail url="https://i.redd.it/more' + index + '.jpg"/></entry>').join('')
-          : '<entry><id>t3_post0</id><title>First slide</title><link href="https://www.reddit.com/r/test/comments/abc"/><media:thumbnail url="https://i.redd.it/first.jpg"/></entry>' +
-            '<entry><id>t3_post1</id><title>Second slide</title><media:thumbnail url="https://i.redd.it/second.jpg"/><media:content url="https://v.redd.it/test/DASH_480.mp4" type="video/mp4"/></entry>' +
-            '<entry><id>t3_post2</id><title>RedGIFs slide</title><media:thumbnail url="https://media.redgifs.com/FixtureClip-mobile.jpg"/></entry>' +
-            '<entry><id>t3_post3</id><title>RedGIFs direct</title><content type="html">&lt;iframe src="//www.redgifs.com/ifr/directclip"&gt;&lt;/iframe&gt;</content></entry>';
-        return { base: 'https://www.reddit.com/', xml: '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">' + entries + '</feed>' };
-      }
-      if (type === 'redditSlideMedia') {
-        redditSingleMediaRequests.push(args);
-        return [];
       }
       if (type === 'weathermap') return { center: { lat: 35, lon: -105 }, cells: Array.from({ length: 25 }, (_, index) => ({
         lat: 35 + (Math.floor(index / 5) - 2) * 3.4, lon: -105 + (index % 5 - 2) * 5.5,
@@ -204,62 +183,10 @@ await withBrowser(root, mock, async ({ click, command, evaluate, waitFor, mouse,
   assert.equal(await evaluate(`${query('[data-widget-type="rss-ars"] select')}`), null);
   assert.equal(await evaluate(`${query('[data-widget-type="rss-ars"] .rss-thumbnail')}.dataset.testSrc`), 'https://cdn.arstechnica.net/fixture.jpg');
   assert.equal(await evaluate(`${query('[data-widget-type="rss-bbc"] .rss-thumbnail')}`), null);
-  await evaluate('feedViewed = false');
-  await add('redditslideshow');
-  await new Promise(resolve => setTimeout(resolve, 1200));
-  assert.deepEqual(await evaluate('redditRequests'), []);
-  await evaluate('feedViewed = true');
-  const reddit = '[data-widget-type="redditslideshow"]';
-  const slide = query(`${reddit} .reddit-slide-caption`);
-  const redditButton = label => `Array.from(document.querySelectorAll('${reddit} button')).find(button => button.textContent === '${label}')`;
-  await waitFor(`${slide}?.textContent === 'First slide'`);
-  await evaluate(`${redditButton('Open post')}.click()`);
-  assert.equal(await evaluate('openedUrl.endsWith("/comments/abc")'), true);
-  await evaluate(`${redditButton('Pause')}.click(); ${redditButton('Next')}.click()`);
-  await waitFor(`${slide}.textContent === 'Second slide'`);
-  const video = query(`${reddit} video`);
-  assert.equal(await evaluate(`${video}.src`), 'https://v.redd.it/test/DASH_480.mp4');
-  assert.equal(await evaluate(`${video}.muted && ${video}.loop && !${video}.hidden && ${video}.paused`), true);
-  await evaluate(`${redditButton('Next')}.click(); ${redditButton('Play')}.click()`);
-  const embed = query(`${reddit} iframe`);
-  await waitFor(`${embed}.getAttribute('src') === 'https://www.redgifs.com/ifr/fixtureclip'`);
-  await evaluate(`${redditButton('Pause')}.click()`);
-  assert.equal(await evaluate(`${embed}.hasAttribute('src')`), false);
-  await evaluate(`${redditButton('Next')}.click(); ${redditButton('Play')}.click()`);
-  await waitFor(`${embed}.getAttribute('src') === 'https://www.redgifs.com/ifr/directclip'`);
-  await evaluate(`${redditButton('Pause')}.click(); ${redditButton('Next')}.click()`);
-  await waitFor(`redditPageRequests.some(request => request.after === 't3_post3')`);
-  await waitFor(`Array.from(document.querySelectorAll('${reddit} span')).some(span => /\\/ 34$/.test(span.textContent))`);
-  assert.deepEqual(await evaluate('redditSingleMediaRequests'), []);
-  const combined = 'r/' + Array.from({ length: 20 }, (_, index) => 'group' + index).join('+');
-  const combinedBefore = await evaluate('redditRequests.length');
-  await evaluate(`(() => {
-    const form = ${query(`${reddit} form`)};
-    form.querySelector('input').value = ${JSON.stringify(combined)};
-    form.requestSubmit();
-  })()`);
-  await waitFor(`${slide}.textContent === 'First slide'`);
-  assert.equal(await evaluate('redditRequests.length'), combinedBefore + 1);
-  assert.equal(await evaluate('redditRequests.at(-1)'), combined);
-  await evaluate(`(() => {
-    const form = ${query(`${reddit} form`)};
-    form.querySelector('input').value = 'u/fixture_user';
-    form.requestSubmit();
-  })()`);
-  await waitFor(`redditRequests.at(-1) === 'u/fixture_user'`);
-  await evaluate(`${redditButton('Open in Presentation Mode')}.click()`);
-  assert.equal(await evaluate('openedUrl'), 'https://www.reddit.com/user/fixture_user/submitted/?redditp=1');
-  await evaluate(`(() => {
-    const form = ${query(`${reddit} form`)};
-    form.querySelector('input').value = 'r/gone+games';
-    form.requestSubmit();
-  })()`);
-  await waitFor(`redditRequests.includes('r/gone') && redditRequests.at(-1) === 'r/games' && ${slide}.textContent === 'First slide'`);
-  assert.deepEqual(await evaluate('redditSingleMediaRequests'), []);
   await evaluate('globalThis.realFeedNow = Date.now; globalThis.feedTimeShift = 0; Date.now = () => realFeedNow() + feedTimeShift; feedViewed = false; feedTimeShift += 601000');
-  const hiddenCounts = await evaluate('({ rss: rssRequests.length, reddit: redditRequests.length })');
+  const hiddenCounts = await evaluate('rssRequests.length');
   await new Promise(resolve => setTimeout(resolve, 1200));
-  assert.deepEqual(await evaluate('({ rss: rssRequests.length, reddit: redditRequests.length })'), hiddenCounts);
+  assert.deepEqual(await evaluate('rssRequests.length'), hiddenCounts);
   await evaluate('Date.now = realFeedNow');
 
   await evaluate(`(() => {
@@ -279,5 +206,5 @@ await withBrowser(root, mock, async ({ click, command, evaluate, waitFor, mouse,
   })()`);
   await waitFor(`${query('[data-widget-type="notes"] textarea')}?.value === 'Edited while popped out'`);
   assert.deepEqual(errors, []);
-  console.log('Drop-only widget snapping, title recovery, maps, RSS thumbnails, and Reddit Slideshow passed.');
+  console.log('Drop-only widget snapping, title recovery, maps, and RSS thumbnails passed.');
 });

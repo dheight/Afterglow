@@ -4,8 +4,10 @@ const { fetchSpace } = require('./space-data.cjs')
 const { fetchMapFeed } = require('./map-feed-data.cjs')
 const { controlDesktopPlayback, musicBeeNowPlaying } = require('./desktop-playback.cjs')
 const { readVolumeMixer } = require('./volume-mixer.cjs')
-const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, safeStorage, screen, session, shell, Tray } = require('electron')
+const { createOverlayFocus } = require('./overlay-focus.cjs')
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, safeStorage, screen, shell, Tray } = require('electron')
 const { createReadStream, readFileSync, renameSync, writeFileSync } = require('node:fs')
+const { hydrateSettings, writeSettingsFile, isTrustedOverlayEvent } = require('./overlay-settings.cjs')
 const { open, stat } = require('node:fs/promises')
 const { basename, extname, join } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
@@ -18,13 +20,18 @@ const { createGpuTelemetry } = require('./gpu-telemetry.cjs')
 const { createLocalServices, MAX_NZB_BYTES, MAX_IMMICH_BYTES, immichTypes } = require('./local-services.cjs')
 const { createHomeAssistant } = require('./home-assistant.cjs')
 const { createLifx } = require('./lifx.cjs')
+const { createGovee } = require('./govee-lan.cjs')
 const { createLifxRoomEngine } = require('./lifx-room-engine.cjs')
+const { createMonsterChroma } = require('./monster-chroma.cjs')
 const { createRoomScreenCapture } = require('./room-screen-capture.cjs')
-const { createRoomAudioCapture } = require('./room-audio-capture.cjs')
+const { createLiveStemMixer } = require('./live-stem-mixer.cjs')
+const liveStemMixer = createLiveStemMixer()
 const { createLanControls } = require('./lan-controls.cjs')
 const { readNeighbors } = require('./network-neighbors.cjs')
 const { createZwave } = require('./zwave.cjs')
 const { publicWidgetTypes, fetchPublicWidget } = require('./public-widget-data.cjs')
+const { createRpgSaveStore } = require('./rpg/saves.cjs')
+const { createReolink } = require('./reolink.cjs')
 
 const DEFAULT_HOTKEY = 'Shift+Tab'
 const APP_NAME = 'Afterglow Overlay'
@@ -46,9 +53,13 @@ app.setName(APP_NAME)
 if (process.platform === 'win32') app.setAppUserModelId('app.afterglow.overlay')
 
 const settingsFile = join(app.getPath('userData'), 'overlay-settings.json')
-let settings = { shortcut: DEFAULT_HOTKEY, media: {}, weather: {} }
+let settings = { shortcut: DEFAULT_HOTKEY, media: {}, weather: {}, finance: {}, ggDeals: {}, reolink: {}, lightNames: {}, steamPlayerHistory: { version: 1, games: {} }, rpgSaves: { version: 1, revision: 0, saves: [] } }
+const rpgSaves = createRpgSaveStore({ read: () => settings.rpgSaves, write: (rpgSaves) => saveSettings({ ...settings, rpgSaves }) })
 let activeHotkey
 let overlayWindow
+const overlayFocus = createOverlayFocus()
+let previousWindow = null
+let focusTransition = null
 const pendingWidgetPopouts = new Map()
 let tray
 let pickingLanFile = false
@@ -56,6 +67,31 @@ const apiCache = new Map()
 let previousCpu
 const gpuTelemetry = createGpuTelemetry()
 const lifx = createLifx()
+const govee = createGovee()
+const lightDevices = {
+  async lights(options) {
+    const [lifxResult, goveeResult] = await Promise.allSettled([lifx.lights(options), govee.lights(options)])
+    const lights = [lifxResult, goveeResult].flatMap((result) => result.status === 'fulfilled' ? result.value.lights : [])
+      .map((light) => settings.lightNames?.[light.id] ? { ...light, label: settings.lightNames[light.id] } : light)
+    const providerErrors = [lifxResult, goveeResult].flatMap((result, index) => result.status === 'rejected'
+      ? [{ provider: index ? 'Govee' : 'LIFX', message: String(result.reason?.message || 'Discovery failed.') }] : [])
+    return { lights, providerErrors, targetStatus: goveeResult.status === 'fulfilled' ? goveeResult.value.targetStatus : undefined }
+  },
+  setLight(update) { return String(update?.id || '').startsWith('govee:') ? govee.setLight(update) : lifx.setLight(update) },
+  previewColor(update) { return String(update?.id || '').startsWith('govee:') ? govee.previewColor(update) : lifx.previewColor(update) },
+  sendScreenColor(update, transitionMs, options) {
+    return String(update?.id || '').startsWith('govee:') ? govee.sendScreenColor(update, transitionMs, options) : lifx.sendScreenColor(update, transitionMs)
+  },
+  sendScreenSegments(update) {
+    if (!String(update?.id || '').startsWith('govee:')) throw new Error('Experimental segmented output is only available for Govee H6076.')
+    return govee.sendScreenSegments(update)
+  },
+  stopScreenSegments(update) {
+    if (!String(update?.id || '').startsWith('govee:')) return Promise.resolve(false)
+    return govee.stopScreenSegments(update)
+  },
+}
+const monsterNeon = createMonsterChroma({ fetch: (...args) => globalThis.fetch(...args) })
 function reportProcessFailure(type, details = {}) {
   const event = { timestamp: new Date().toISOString(), type, reason: String(details.reason || 'unknown').slice(0, 120),
     exitCode: Number.isFinite(details.exitCode) ? details.exitCode : null,
@@ -69,46 +105,42 @@ function reportProcessFailure(type, details = {}) {
   } catch {}
 }
 const screenCapture = createRoomScreenCapture({ BrowserWindow, desktopCapturer, ipcMain, reportFailure: reportProcessFailure })
-const lifxRoom = createLifxRoomEngine({ desktopCapturer, screenCapture, screen, lifx })
-let roomAudioError
-const roomAudioCapture = createRoomAudioCapture({ BrowserWindow, desktopCapturer, ipcMain,
-  pushBands: update => lifxRoom.pushAudio(update),
-  onEnded: (roomId, message) => {
-    if (lifxRoom.status().roomId !== roomId) return
-    roomAudioError = { roomId, message }
-    lifxRoom.stop(roomId)
-  } })
+const lifxRoom = createLifxRoomEngine({ desktopCapturer, screenCapture, screen, lifx: lightDevices })
+const isRoutedRoomAudio = mode => ['audio', 'visualizer', 'instruments', 'stem-lights'].includes(mode)
 let activeRoomFixtureIds = new Set()
 function roomLightingStatus() {
   const status = lifxRoom.status()
   if (!status.roomId) {
     activeRoomFixtureIds.clear()
-    roomAudioCapture.stop()
   }
-  return { ...status, fixtureIds: [...activeRoomFixtureIds], audioError: roomAudioError }
+  return { ...status, fixtureIds: [...activeRoomFixtureIds],
+    stemLighting: isRoutedRoomAudio(status.mode) ? liveStemMixer.lightingStatus() : undefined }
 }
 async function startRoomLighting(options) {
-  roomAudioCapture.stop()
-  roomAudioError = undefined
-  const status = lifxRoom.start(options)
+  lifxRoom.start({ ...options, routedAudio: isRoutedRoomAudio(options?.mode) })
   activeRoomFixtureIds = new Set((options?.fixtures || []).map(({ id }) => id)
-    .filter((id) => typeof id === 'string' && /^[a-f0-9]{12}$/.test(id)))
-  if (['audio', 'visualizer'].includes(options?.mode)) {
+    .filter((id) => typeof id === 'string' && /^(?:[a-f0-9]{12}|govee:(?:[a-f0-9]{12}|[a-f0-9]{16}))$/.test(id)))
+  if (isRoutedRoomAudio(options.mode)) {
     try {
-      const started = await roomAudioCapture.start(options.roomId)
-      if (!started) return roomLightingStatus()
+      await liveStemMixer.startLighting(
+        (signals, bands) => ['audio', 'visualizer'].includes(options.mode)
+          ? bands && lifxRoom.pushAudio({ roomId: options.roomId, bands })
+          : lifxRoom.pushInstruments({ roomId: options.roomId, source: options.mode, signals }),
+        'room-lights:' + options.roomId, options.lightLeadMs)
     } catch (error) {
-      if (lifxRoom.status().roomId === options.roomId) lifxRoom.stop(options.roomId)
+      await stopRoomLighting(options.roomId)
       throw error
     }
+  } else {
+    await liveStemMixer.stopLighting()
   }
   return roomLightingStatus()
 }
-function stopRoomLighting(roomId) {
+async function stopRoomLighting(roomId) {
   const status = lifxRoom.stop(roomId)
   if (!status.roomId) {
     activeRoomFixtureIds.clear()
-    roomAudioCapture.stop()
+    await liveStemMixer.stopLighting()
   }
   return roomLightingStatus()
 }
@@ -116,7 +148,11 @@ function previewLifxColor(update) {
   if (roomLightingStatus().fixtureIds.includes(update?.id)) {
     return { blocked: true, message: 'Room Studio is controlling this light. Stop its active effect to use the color wheel.' }
   }
-  return lifx.previewColor(update)
+  return lightDevices.previewColor(update)
+}
+async function setMonsterNeon(update) {
+  try { return await monsterNeon.setLight(update) }
+  catch (error) { return { error: String(error?.message || 'Could not control Monster Neon.') } }
 }
 const lanControls = createLanControls({
   fetch: (...args) => globalThis.fetch(...args),
@@ -134,6 +170,8 @@ const local = createLocalServices({
   writeConfig: (localServices) => saveSettings({ ...settings, localServices }),
   neighbors: readNeighbors,
 })
+const reolink = createReolink({ safeStorage, fetch: (...args) => globalThis.fetch(...args),
+  readConfig: () => settings.reolink, writeConfig: (reolink) => saveSettings({ ...settings, reolink }) })
 const ha = createHomeAssistant({
   safeStorage,
   fetch: (...args) => net.fetch(...args),
@@ -150,26 +188,39 @@ const calendar = createCalendar({
   },
 })
 
+let settingsReadFailed = false
 function loadSettings() {
   try {
     const stored = JSON.parse(readFileSync(settingsFile, 'utf8'))
-    if (typeof stored.shortcut === 'string') settings.shortcut = stored.shortcut
-    if (stored.media && typeof stored.media === 'object') settings.media = stored.media
-    if (stored.weather && typeof stored.weather === 'object') settings.weather = stored.weather
-    if (stored.localServices && typeof stored.localServices === 'object') settings.localServices = stored.localServices
-    if (stored.homeAssistant && typeof stored.homeAssistant === 'object') settings.homeAssistant = stored.homeAssistant
-    if (stored.zwave && typeof stored.zwave === 'object') settings.zwave = stored.zwave
-    if (stored.lanControls && typeof stored.lanControls === 'object') settings.lanControls = stored.lanControls
+    const hydrated = hydrateSettings(stored, settings)
+    settings = hydrated.settings
+    // Persist migrations only after every settings section has been loaded.
+    if (hydrated.migrated) {
+      try { saveSettings(settings) } catch (error) { console.warn('Could not save settings migration:', error.message) }
+    }
   } catch (error) {
-    if (error.code !== 'ENOENT') console.warn('Could not read overlay settings:', error.message)
+    if (error.code !== 'ENOENT') {
+      settingsReadFailed = true
+      console.warn('Could not read overlay settings:', error.message)
+    }
   }
 }
 
 function saveSettings(next) {
-  const pending = settingsFile + '.tmp'
-  writeFileSync(pending, JSON.stringify(next, null, 2), { mode: 0o600 })
-  renameSync(pending, settingsFile)
+  writeSettingsFile(settingsFile, next, settingsReadFailed)
+  settingsReadFailed = false
   settings = next
+}
+
+function setLifxName({ id, name } = {}) {
+  if (typeof id !== 'string' || !/^(?:[a-f0-9]{12}|govee:(?:[a-f0-9]{12}|[a-f0-9]{16}))$/i.test(id)) {
+    throw new Error('Choose a valid LIFX or Govee light.')
+  }
+  if (typeof name !== 'string') throw new Error('Enter a light name.')
+  const clean = name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 48)
+  if (!clean) throw new Error('Enter a light name.')
+  saveSettings({ ...settings, lightNames: { ...(settings.lightNames || {}), [id]: clean } })
+  return { id, name: clean }
 }
 
 function getDisplay() {
@@ -183,17 +234,50 @@ function resizeOverlay() {
   if (!current || ['x', 'y', 'width', 'height'].some((key) => current[key] !== next[key])) overlayWindow.setBounds(next)
 }
 
+function overlayHandle(window) {
+  if (process.platform !== 'win32') return
+  const buffer = window.getNativeWindowHandle?.()
+  return buffer?.readUInt32LE().toString()
+}
+
 function showOverlay() {
-  if (!overlayWindow || overlayWindow.isDestroyed()) return
-  if (!overlayWindow.isVisible()) lifxRoom.deferScreenCapture()
-  resizeOverlay()
-  overlayWindow.show()
-  overlayWindow.focus()
+  const window = overlayWindow
+  if (!window || window.isDestroyed() || focusTransition) return
+  const show = (target) => {
+    if (window.isDestroyed()) return
+    if (!window.isVisible()) {
+      previousWindow = target
+      lifxRoom.deferScreenCapture()
+    }
+    resizeOverlay()
+    window.show()
+    window.focus()
+  }
+  const handle = overlayHandle(window)
+  const capture = handle && !window.isVisible() && overlayFocus.capture(handle)
+  if (!capture) return show(null)
+  focusTransition = capture.then(show, () => show(null)).finally(() => { focusTransition = null })
+  return focusTransition
+}
+
+function hideOverlay() {
+  const window = overlayWindow
+  if (!window || window.isDestroyed() || focusTransition) return
+  const target = previousWindow
+  previousWindow = null
+  const handle = overlayHandle(window)
+  // Hand focus back while the overlay is still foreground. Hiding can activate a different window.
+  const restore = target && handle && window.isFocused() && overlayFocus.restore(handle, target)
+  const hide = () => { if (!window.isDestroyed()) window.hide() }
+  if (!restore) return hide()
+  focusTransition = restore.then(hide, hide).finally(() => { focusTransition = null })
+  return focusTransition
 }
 
 function toggleOverlay() {
-  if (overlayWindow?.isVisible()) overlayWindow.hide()
-  else showOverlay()
+  if (focusTransition) return focusTransition.then(toggleOverlay)
+  if (overlayWindow?.isVisible()) return hideOverlay()
+  return showOverlay()
 }
 
 function registerHotkey(candidate) {
@@ -257,7 +341,7 @@ function createTray() {
   tray.setToolTip(APP_NAME + ' ' + require('./package.json').version)
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show overlay', click: showOverlay },
-    { label: 'Hide overlay', click: () => overlayWindow?.hide() },
+    { label: 'Hide overlay', click: hideOverlay },
     { type: 'separator' },
     { label: 'Stop room lighting effects', click: () => stopRoomLighting() },
     { label: 'Quit ' + APP_NAME, click: () => app.quit() },
@@ -292,15 +376,36 @@ function createWindow() {
     },
   })
   overlayWindow.setAlwaysOnTop(true, 'screen-saver')
+  if (overlayHandle(overlayWindow)) overlayFocus.start()
   overlayWindow.on('show', () => overlayWindow.webContents.send?.('overlay:visibility', true))
   overlayWindow.on('hide', () => overlayWindow.webContents.send?.('overlay:visibility', false))
-  overlayWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  overlayWindow.webContents.session.setPermissionCheckHandler(() => false)
+  const overlayContents = overlayWindow.webContents
+  const allowsPointerLock = (contents, permission, details) =>
+    permission === 'pointerLock' && contents === overlayContents && details?.isMainFrame === true &&
+    (details.requestingUrl ?? contents.getURL()) === ENTRY_URL
+  overlayContents.session.setPermissionRequestHandler((contents, permission, callback, details) =>
+    callback(allowsPointerLock(contents, permission, details)))
+  overlayContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    allowsPointerLock(contents, permission, details))
+  let rendererFailures = []
   overlayWindow.webContents.on('render-process-gone', (_event, details) => {
     reportProcessFailure('overlay-renderer', details)
     stopRoomLighting()
+    liveStemMixer.stop()
+    const now = Date.now()
+    rendererFailures = rendererFailures.filter(time => now - time < 60000)
+    if (details.reason === 'clean-exit' || rendererFailures.length >= 2) return
+    rendererFailures.push(now)
+    const failedWindow = overlayWindow
+    setTimeout(() => {
+      if (failedWindow.isDestroyed()) return
+      failedWindow.loadFile(ENTRY_FILE).catch(console.error)
+    }, 750)
   })
-  overlayWindow.webContents.on('destroyed', () => stopRoomLighting())
+  overlayWindow.webContents.on('destroyed', () => {
+    stopRoomLighting()
+    liveStemMixer.stop()
+  })
   overlayWindow.webContents.on('will-navigate', (event) => event.preventDefault())
   overlayWindow.webContents.on('context-menu', (_event, details) => showContextMenu(details))
   overlayWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
@@ -445,7 +550,12 @@ function parseRange(value, size) {
   return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start <= end ? { start, end } : null
 }
 
-const fileBrowser = createFileBrowser({ mediaType, external: file => shell.openPath(file) })
+const fileBrowser = createFileBrowser({
+  mediaType,
+  external: file => shell.openPath(file),
+  readLastFolder: () => settings.fileBrowser?.lastFolderPath,
+  writeLastFolder: lastFolderPath => saveSettings({ ...settings, fileBrowser: { ...settings.fileBrowser, lastFolderPath } }),
+})
 
 async function serveMedia(request) {
   const url = new URL(request.url)
@@ -498,11 +608,11 @@ async function jsonFetch(url, provider, options = {}) {
   if (options.retry !== false && (retryable(result) || (result?.status === 429 && !result.retryAfter))) {
     await delay(350)
     result = await chromium()
-    if (!result && options.directFallback) result = await request(globalThis.fetch).catch(() => null)
   }
+  if (!result && options.directFallback) result = await request(globalThis.fetch).catch(() => null)
   if (result && 'data' in result) return result.data
   if (result?.status === 429) throw new Error(provider + ' is busy. Try again in a minute.')
-  if (result?.status >= 400) throw new Error(provider + ' could not return data right now.')
+  if (result?.status >= 400) throw new Error(provider + ' returned HTTP ' + result.status + '.')
   throw new Error('Could not reach ' + provider + '. Check your connection and try again.')
 }
 
@@ -524,13 +634,25 @@ function apiResult(key, duration, loader) {
   return promise
 }
 
+const loadResilientFeed = require('./feed-resilience.cjs').createFeedResilience()
 const cryptoData = require('./crypto-widget-data.cjs').createCryptoData({ jsonFetch })
+const financeData = require('./finance-widget-data.cjs').createFinanceData({
+  fetch: (...params) => net.fetch(...params),
+  readConfig: () => settings.finance,
+  writeConfig: (finance) => saveSettings({ ...settings, finance }),
+})
+const steamWidgetData = require('./steam-widget-data.cjs').createSteamWidgetData({
+  fetch: (...params) => net.fetch(...params), safeStorage,
+  readConfig: () => settings.ggDeals,
+  writeConfig: (ggDeals) => saveSettings({ ...settings, ggDeals }),
+  readPlayerHistory: () => settings.steamPlayerHistory,
+  writePlayerHistory: (steamPlayerHistory) => saveSettings({ ...settings, steamPlayerHistory }),
+})
 const fetchAirTraffic = createAirTraffic({ jsonFetch, apiResult })
-
 async function fetchWidget(type, args) {
   if (type === 'airtraffic') return fetchAirTraffic(args)
   if (type === 'spaceIss' || type === 'spaceLaunches' || type === 'spaceCatalog') return fetchSpace(type, args, { jsonFetch, apiResult })
-  if (type === 'rss' || type === 'redditSlideshow' || type === 'weathermap') {
+  if (type === 'rss' || type === 'weathermap') {
     try {
       return await fetchMapFeed(type, args, { fetch: (...params) => net.fetch(...params), jsonFetch, apiResult })
     } catch (error) {
@@ -539,22 +661,71 @@ async function fetchWidget(type, args) {
   }
   if (type === 'cryptoMarkets') return cryptoData.markets()
   if (type === 'cryptoChart') return cryptoData.chart(args)
+  if (type === 'financeStocks') return financeData.stocks(args)
+  if (type === 'financeTreasury') return financeData.treasury()
+  if (type === 'steamStore') return steamWidgetData.store()
+  if (type === 'steamMostPlayed') return steamWidgetData.mostPlayed(args)
+  if (type === 'steamPlayerCount') return steamWidgetData.playerCount(args?.appId)
+  if (type === 'steamPlayerHistory') return { history: steamWidgetData.playerHistory(args?.appId) }
+  if (type === 'ggDealsPrices') return steamWidgetData.dealsPrices(args)
+  if (type === 'ggDealsBundles') return steamWidgetData.dealsBundles(args)
+  if (type === 'calendar') {
+    const [googleResult, localResult] = await Promise.allSettled([
+      calendar.events(args?.range),
+      local.calendarEvents(args?.range),
+    ])
+    const google = googleResult.status === 'fulfilled' ? googleResult.value : []
+    const localCalendar = localResult.status === 'fulfilled' ? localResult.value : { events: [], sources: {} }
+    const googleConnected = calendar.status().connected
+    const events = [
+      ...google.map((event) => ({ ...event, source: 'google', sourceLabel: 'Google Calendar' })),
+      ...(Array.isArray(localCalendar.events) ? localCalendar.events : []),
+    ]
+    const unique = new Map()
+    for (const event of events) {
+      if (event?.id && event.start && !unique.has(event.id)) unique.set(event.id, event)
+    }
+    const sources = {
+      google: googleResult.status === 'rejected' ? 'unavailable' : googleConnected ? 'ready' : 'not-configured',
+      ...(localCalendar.sources || {}),
+    }
+    if (localResult.status === 'rejected') sources.downloaders = 'unavailable'
+    return {
+      events: [...unique.values()].sort((a, b) => String(a.start).localeCompare(String(b.start))),
+      recentMedia: Array.isArray(localCalendar.recentMedia) ? localCalendar.recentMedia : [],
+      sources,
+    }
+  }
   if (type === 'homeassistant') return ha.lights()
   if (type === 'zwave') return zwave.load()
   if (type === 'lifx') {
-    const result = await lifx.lights({ refresh: args?.refresh === true })
+    const goveeMac = String(args?.goveeMac || '').replaceAll(':', '').replaceAll('-', '').toLowerCase()
+    const validGoveeMac = /^(?:[a-f0-9]{12}|[a-f0-9]{16})$/.test(goveeMac)
+    const targetedScan = args?.refresh === true && validGoveeMac
+    const neighbors = targetedScan ? await readNeighbors().catch(() => []) : []
+    const targetAddresses = neighbors.filter((entry) => String(entry.mac || '').replaceAll(':', '').replaceAll('-', '').toLowerCase() === goveeMac)
+      .map((entry) => entry.address).filter((address) => /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(address || '')).slice(0, 1)
+    const result = await lightDevices.lights({ refresh: args?.refresh === true,
+      ...(targetedScan ? { targetMac: goveeMac, targetAddresses } : {}) })
+    if (targetedScan && !targetAddresses.length && !result.lights?.some((light) => light.id === `govee:${goveeMac}`)) {
+      result.targetStatus = `Govee MAC ${goveeMac.toUpperCase()} was not in the network neighbor list and did not reply to local broadcast discovery. Check that it shares a subnet with this PC and that the network allows device-to-device UDP traffic.`
+    }
     return { ...result, roomFixtureIds: roomLightingStatus().fixtureIds }
   }
   if (lanControls.has(type)) return lanControls.load(type)
+  if (type === 'disasterEvents' || type === 'naturalEvents') {
+    return loadResilientFeed(type, () => fetchPublicWidget(type, args, { jsonFetch, apiResult }))
+  }
   if (publicWidgetTypes.includes(type)) return fetchPublicWidget(type, args, { jsonFetch, apiResult })
   if (local.has(type)) {
     try {
-      return await local.load(type, { refresh: args?.refresh === true })
+      return await local.load(type, { refresh: args?.refresh === true, range: args?.range })
     } catch (error) {
       return { localServiceError: String(error?.message || 'Local service unavailable.') }
     }
   }
-  if (type === 'calendar') return calendar.events()
+  if (type === 'jellyfinMusicTrack') return local.jellyfinMusicTrack(args)
+  if (type === 'jellyfinThemeArtwork') return local.jellyfinThemeArtwork(args)
   if (type === 'systemVitals') {
     return apiResult(type, 1000, async () => {
       const cores = cpus()
@@ -628,24 +799,14 @@ async function fetchWidget(type, args) {
     })
   }
   if (type === 'steamNews') {
-    const appId = typeof args?.appId === 'string' || typeof args?.appId === 'number' ? String(args.appId) : ''
-    if (!/^[1-9]\d{0,9}$/.test(appId) || Number(appId) > 0xffffffff) throw new Error('Enter a valid Steam App ID.')
-    const query = new URLSearchParams({ appid: appId, count: '8', maxlength: '96', format: 'json' })
-    return apiResult('steamNews:' + appId, 300000, async () => {
-      const data = await jsonFetch('https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?' + query, 'Steam')
-      return (data?.appnews?.newsitems || []).filter((item) => item?.title && typeof item.url === 'string')
-        .map((item) => ({
-          id: String(item.gid), title: String(item.title), date: Number(item.date),
-          url: item.url.replace(/^http:\/\//i, 'https://'),
-        }))
-    })
+    return apiResult('steamNews:global-featured', 60000, () => steamWidgetData.news())
   }
   throw new Error('Unknown widget data provider')
 }
 
 function handle(channel, listener) {
   ipcMain.handle(channel, (event, ...args) => {
-    if (event.sender !== overlayWindow?.webContents || event.senderFrame?.url !== ENTRY_URL) {
+    if (!isTrustedOverlayEvent(event, overlayWindow?.webContents, ENTRY_URL)) {
       throw new Error('Untrusted overlay request')
     }
     return listener(...args)
@@ -674,9 +835,12 @@ else {
   app.on('activate', showOverlay)
   app.on('before-quit', destroyTray)
   app.on('will-quit', () => {
+    overlayFocus.stop()
     destroyTray()
     gpuTelemetry.stop()
     stopRoomLighting()
+    liveStemMixer.stop()
+    void monsterNeon.stop()
     globalShortcut.unregisterAll()
   })
   app.whenReady().then(async () => {
@@ -685,9 +849,13 @@ else {
     protocol.handle('overlay-media', serveMedia)
     createTray()
     handle('overlay:get-hotkey', () => activeHotkey || settings.shortcut)
+    handle('overlay:rpg-saves-list', () => rpgSaves.list())
+    handle('overlay:rpg-save-get', (id) => rpgSaves.get(id))
+    handle('overlay:rpg-save-put', (save, revision) => rpgSaves.put(save, revision))
+    handle('overlay:rpg-save-remove', (id, revision) => rpgSaves.remove(id, revision))
     handle('overlay:prepare-widget-popout', prepareWidgetPopout)
     handle('overlay:set-hotkey', setHotkey)
-    handle('overlay:hide', () => overlayWindow.hide())
+    handle('overlay:hide', hideOverlay)
     handle('overlay:pointer-position', () => {
       if (!overlayWindow?.isVisible?.()) return null
       const point = screen.getCursorScreenPoint?.()
@@ -697,22 +865,43 @@ else {
       const y = point.y - bounds.y
       return x >= 0 && x < bounds.width && y >= 0 && y < bounds.height ? { x, y } : null
     })
+    handle('overlay:canvas-click-through', (ignore) => {
+      if (typeof ignore !== 'boolean' || !overlayWindow || overlayWindow.isDestroyed()) return false
+      overlayWindow.setIgnoreMouseEvents(ignore, { forward: true })
+      return true
+    })
     handle('overlay:quit', () => app.quit())
     handle('overlay:pick-media', () => pickMedia())
     handle('overlay:pick-playback-media', () => pickMedia(true))
     handle('overlay:widget-data', fetchWidget)
+    handle('overlay:gg-deals-config', () => steamWidgetData.dealsConfig())
+    handle('overlay:gg-deals-key-set', (key) => steamWidgetData.setDealsKey(key))
     handle('overlay:desktop-playback', controlDesktopPlayback)
     handle('overlay:musicbee-now-playing', musicBeeNowPlaying)
     handle('overlay:volume-mixer', readVolumeMixer)
+    handle('overlay:files-initial', () => fileBrowser.initial(app.getPath('desktop')))
     handle('overlay:files-choose', async () => {
-      const result = await dialog.showOpenDialog(overlayWindow, {title:'Choose a folder to browse',properties:['openDirectory']})
+      const defaultPath = await fileBrowser.preferredFolder(app.getPath('desktop'))
+      const result = await dialog.showOpenDialog(overlayWindow, {title:'Choose a folder to browse',defaultPath,properties:['openDirectory']})
       return result.canceled || !result.filePaths[0] ? null : fileBrowser.choose(result.filePaths[0])
     })
     handle('overlay:files-list', fileBrowser.list)
     handle('overlay:files-preview', fileBrowser.preview)
     handle('overlay:files-open', fileBrowser.openExternal)
     handle('overlay:local-services-config', local.config)
+    handle('overlay:reolink-config-list', reolink.list)
+    handle('overlay:reolink-config-save', reolink.save)
+    handle('overlay:reolink-password-set', reolink.setPassword)
+    handle('overlay:reolink-config-remove', reolink.remove)
+    handle('overlay:reolink-snapshot', reolink.snapshot)
     handle('overlay:local-services-set', local.setConfig)
+    handle('overlay:jellyfin-open-media', async (itemId) => {
+      const file = await local.jellyfinMediaPath(itemId)
+      const error = await shell.openPath(file)
+      if (error) throw new Error(error)
+      return { opened: true }
+    })
+    handle('overlay:jellyfin-comic-page', local.jellyfinComicPage)
     handle('overlay:local-services-open', async (id) => {
       await shell.openExternal(await local.webUrl(id))
       overlayWindow?.hide()
@@ -734,10 +923,29 @@ else {
     handle('overlay:ha-set', (...args) => ha.setConfig(...args))
     handle('overlay:ha-light', (args) => ha.setLight(args))
     handle('overlay:ha-entity', (args) => ha.setEntity(args))
-    handle('overlay:lifx-set', lifx.setLight)
+    handle('overlay:lifx-set', lightDevices.setLight)
+    handle('overlay:govee-segments-set', async (update = {}) => {
+      if (!String(update.id || '').startsWith('govee:')) throw new Error('Choose a Govee light.')
+      if (activeRoomFixtureIds.has(update.id)) throw new Error('Stop Room Studio screen sync before applying manual colors.')
+      return govee.setManualSegments(update)
+    })
+    handle('overlay:lifx-name-set', setLifxName)
+    handle('overlay:monster-neon-set', setMonsterNeon)
     handle('overlay:lifx-room-displays', lifxRoom.displays)
     handle('overlay:lifx-room-status', roomLightingStatus)
+    handle('overlay:lifx-room-preview', lifxRoom.preview)
+    handle('overlay:lifx-room-response', lifxRoom.setLightResponse)
     handle('overlay:lifx-room-start', startRoomLighting)
+    handle('overlay:lifx-room-timing', (roomId, leadMs) => {
+      const { roomId: active, mode } = lifxRoom.status()
+      if (active === roomId && isRoutedRoomAudio(mode)) liveStemMixer.setLightingTiming(leadMs)
+    })
+    handle('overlay:live-stems-devices', liveStemMixer.devices)
+    handle('overlay:live-stems-start', liveStemMixer.start)
+    handle('overlay:live-stems-status', liveStemMixer.status)
+    handle('overlay:live-stems-mix', liveStemMixer.setMix)
+    handle('overlay:live-stems-output', liveStemMixer.selectOutput)
+    handle('overlay:live-stems-stop', liveStemMixer.stop)
     handle('overlay:lifx-room-sampling-area', lifxRoom.setSamplingArea)
     handle('overlay:lifx-room-stop', (roomId) => typeof roomId === 'string' && roomId ? stopRoomLighting(roomId) : roomLightingStatus())
     handle('overlay:lifx-preview-color', previewLifxColor)

@@ -4,7 +4,8 @@ const { createLocalServices } = require('../local-services.cjs')
 
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 
-function makeServices({ coverStatus = 200, contentType = 'image/png', contentLength, imageBytes = png } = {}) {
+function makeServices({ coverStatus = 200, contentType = 'image/png', contentLength, imageBytes = png,
+  historyRecords } = {}) {
   const state = { value: {} }
   const requests = []
   const fetch = async (url, init = {}) => {
@@ -24,7 +25,15 @@ function makeServices({ coverStatus = 200, contentType = 'image/png', contentLen
       })
     }
     if (parsed.pathname.endsWith('/health')) return Response.json([])
-    if (parsed.pathname.endsWith('/history')) return Response.json({ records: [] })
+    if (parsed.pathname.endsWith('/calendar')) return Response.json([])
+    if (parsed.pathname.endsWith('/history')) {
+      const id = parsed.port === '8686' ? 9 : parsed.port === '8989' ? 8 : 7
+      const mediaType = parsed.port === '8686' ? 'artist' : parsed.port === '8989' ? 'series' : 'movie'
+      const coverType = mediaType === 'artist' ? 'cover' : 'poster'
+      const records = historyRecords || [{ eventType: 'movieFileImported', sourceTitle: 'Downloaded fixture', date: '2026-11-25T08:00:00Z',
+        [mediaType]: { id, images: [{ coverType, url: `/MediaCover/${id}/${coverType}.jpg?lastWrite=1` }] } }]
+      return Response.json({ records })
+    }
     if (/\/MediaCover\//i.test(parsed.pathname)) {
       return new Response(coverStatus === 200 ? imageBytes : null, {
         status: coverStatus,
@@ -55,8 +64,80 @@ for (const [id, expectedPath] of [
     assert.equal(cover.url.search, '')
     assert.equal(cover.init.headers['X-Api-Key'], 'api-key')
     assert.equal(cover.init.redirect, 'error')
+    assert.equal(result.recent[0].title, 'Downloaded fixture')
+    assert.equal(result.recent[0].artwork, `data:image/png;base64,${png.toString('base64')}`)
+    assert.equal(requests.find(({ url }) => url.pathname.endsWith('/history')).url.searchParams.get('pageSize'), '50')
   })
 }
+
+test('downloader recent cards prefer Jellyfin artwork while the queue keeps its Arr cover', async () => {
+  const jellyfinId = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+  const jellyfinImage = Buffer.from([1, 2, 3, 4])
+  const arrImage = Buffer.from([5, 6, 7, 8])
+  const state = { value: {} }
+  const requests = []
+  const services = createLocalServices({
+    safeStorage: { isAsyncEncryptionAvailable: async () => false },
+    readConfig: () => state.value,
+    writeConfig: (value) => { state.value = value },
+    fetch: async (input, init = {}) => {
+      const url = new URL(String(input))
+      requests.push({ url, init })
+      if (url.pathname.endsWith('/queue')) return Response.json({ totalRecords: 1, records: [
+        { title: 'Queue item', size: 10, sizeleft: 5, movie: { id: 7, images: [{ coverType: 'poster', url: '/MediaCover/7/poster.jpg' }] } },
+      ] })
+      if (url.pathname.endsWith('/health') || url.pathname.endsWith('/calendar')) return Response.json([])
+      if (url.pathname.endsWith('/history')) return Response.json({ records: [
+        { eventType: 'movieFileImported', sourceTitle: 'Downloaded movie', movie: { id: 7, title: 'Downloaded movie', year: 2020,
+          images: [{ coverType: 'poster', url: '/MediaCover/7/poster.jpg' }] } },
+      ] })
+      if (url.pathname === '/Items') {
+        assert.match(init.headers.Authorization, /Token="jellyfin-api-key"/)
+        assert.equal(url.searchParams.get('includeItemTypes'), 'Movie')
+        assert.equal(url.searchParams.get('searchTerm'), 'Downloaded movie')
+        return Response.json({ Items: [{ Id: jellyfinId, Name: 'Downloaded movie', Type: 'Movie', ProductionYear: 2020 }] })
+      }
+      if (url.pathname === `/Items/${jellyfinId}/Images/Primary`) return new Response(jellyfinImage, { headers: { 'content-type': 'image/png' } })
+      if (url.pathname === '/MediaCover/7/poster.jpg') return new Response(arrImage, { headers: { 'content-type': 'image/png' } })
+      throw new Error(`Unexpected request ${url.pathname}`)
+    },
+  })
+  await services.setConfig({ id: 'radarr', port: 7878, secret: 'radarr-api-key' })
+  await services.setConfig({ id: 'jellyfin', address: '192.168.1.20', port: 8096, secret: 'jellyfin-api-key' })
+
+  const result = await services.load('radarr')
+  assert.equal(result.recent[0].artwork, `data:image/png;base64,${jellyfinImage.toString('base64')}`)
+  assert.equal(result.queue[0].artwork, `data:image/png;base64,${arrImage.toString('base64')}`)
+  assert.equal(requests.filter(({ url }) => url.pathname === '/MediaCover/7/poster.jpg').length, 1,
+    'Arr cover fallback remains available for queued cards, while recent Jellyfin artwork avoids a redundant Arr image fetch')
+})
+
+test('Arr recent downloads exclude grabbed and failed history events', async () => {
+  const historyRecords = [
+    { eventType: 'grabbed', sourceTitle: 'Queued only', movie: { id: 7, images: [{ coverType: 'poster', url: '/MediaCover/7/poster.jpg' }] } },
+    { eventType: 'downloadFailed', sourceTitle: 'Failed item', movie: { id: 7, images: [{ coverType: 'poster', url: '/MediaCover/7/poster.jpg' }] } },
+    { eventType: 'movieFileImported', sourceTitle: 'Imported movie', movie: { id: 7, images: [{ coverType: 'poster', url: '/MediaCover/7/poster.jpg' }] } },
+    { eventType: 'downloaded', sourceTitle: 'Completed download', movie: { id: 7, images: [{ coverType: 'poster', url: '/MediaCover/7/poster.jpg' }] } },
+  ]
+  const { services } = makeServices({ historyRecords })
+  await services.setConfig({ id: 'radarr', port: 7878, secret: 'api-key' })
+  const result = await services.load('radarr')
+  assert.deepEqual(result.recent.map(({ title }) => title), ['Imported movie', 'Completed download'])
+  assert.deepEqual(Object.keys(result.recent[0]).sort(), ['artwork', 'title'])
+})
+
+test('Arr widget fetches the requested month and uses a separate cache entry per month', async () => {
+  const { services, requests } = makeServices()
+  await services.setConfig({ id: 'radarr', port: 7878, secret: 'api-key' })
+  for (const range of [
+    { start: '2026-11-01', end: '2026-12-01' },
+    { start: '2026-12-01', end: '2027-01-01' },
+  ]) await services.load('radarr', { range })
+  const calendars = requests.filter(({ url }) => url.pathname.endsWith('/calendar')).map(({ url }) => [
+    url.searchParams.get('start'), url.searchParams.get('end'),
+  ])
+  assert.deepEqual(calendars, [['2026-11-01', '2026-12-01'], ['2026-12-01', '2027-01-01']])
+})
 
 test('missing covers, oversized images, and non-raster MIME types keep a safe text fallback', async () => {
   const missing = makeServices({ coverStatus: 404 })

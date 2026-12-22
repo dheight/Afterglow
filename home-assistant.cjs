@@ -35,7 +35,21 @@ function createHomeAssistant({ safeStorage, fetch, readConfig, writeConfig }) {
     const stored = readConfig()?.protectedToken
     if (!stored || !await secureStore()) return undefined
     try {
-      return await safeStorage.decryptStringAsync(Buffer.from(stored, 'base64'))
+      const decrypted = await safeStorage.decryptStringAsync(Buffer.from(stored, 'base64'))
+      const token = typeof decrypted === 'string' ? decrypted
+        : decrypted && typeof decrypted.result === 'string' ? decrypted.result
+          : undefined
+      if (typeof token !== 'string') return undefined
+      if (typeof decrypted === 'object' && decrypted?.shouldReEncrypt === true) {
+        try {
+          const encrypted = await safeStorage.encryptStringAsync(token)
+          const current = readConfig() || {}
+          if (current.protectedToken === stored) {
+            writeConfig({ ...current, protectedToken: encrypted.toString('base64') })
+          }
+        } catch {}
+      }
+      return token
     } catch {
       return undefined
     }

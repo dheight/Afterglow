@@ -10,6 +10,61 @@ const { promisify } = require('node:util')
 const run = promisify(execFile)
 const MAX_NEIGHBORS = 128
 const OPTIONS = { windowsHide: true, timeout: 3500, maxBuffer: 256 * 1024 }
+const MAX_PING_TARGETS = 16
+const PING_CONCURRENCY = 8
+const PING_TIMEOUT_MS = 700
+
+function privateAddress(address) {
+  const family = typeof address === 'string' ? isIP(address) : 0
+  if (family === 4) {
+    const [a, b] = address.split('.').map(Number)
+    return a === 10 || a === 192 && b === 168 || a === 172 && b >= 16 && b <= 31
+  }
+  return family === 6 && /^(?:fc|fd)[\da-f]{2}:/i.test(address)
+}
+
+function parsePingLatency(output) {
+  const match = String(output || '').match(/(?:time|zeit|temps|tiempo|tempo|tijd|tid)\s*[=<]\s*(\d+(?:[.,]\d+)?)\s*ms/i)
+  if (!match) return null
+  if (match[0].includes('<')) return 0.5
+  const value = Number(match[1].replace(',', '.'))
+  return Number.isFinite(value) ? Math.max(0, Math.round(value * 10) / 10) : null
+}
+
+function pingArguments(address, platform = process.platform) {
+  if (!privateAddress(address)) return null
+  const family = isIP(address)
+  if (platform === 'win32') return ['-n', '1', '-w', '450', ...(family === 6 ? ['-6'] : []), address]
+  if (platform === 'darwin') return ['-n', ...(family === 6 ? ['-6'] : []), '-c', '1', '-W', '450', address]
+  return ['-n', ...(family === 6 ? ['-6'] : []), '-c', '1', '-W', '1', address]
+}
+
+async function probeLatency(address, { platform = process.platform, exec = run } = {}) {
+  const args = pingArguments(address, platform)
+  if (!args) return null
+  try {
+    const { stdout, stderr } = await exec('ping', args, {
+      windowsHide: true, shell: false, timeout: PING_TIMEOUT_MS, maxBuffer: 16 * 1024,
+    })
+    return parsePingLatency(stdout || stderr)
+  } catch {
+    return null
+  }
+}
+
+async function probeLatencies(addresses, options = {}) {
+  const unique = [...new Set((Array.isArray(addresses) ? addresses : []).filter(privateAddress))].slice(0, MAX_PING_TARGETS)
+  const results = new Map()
+  let cursor = 0
+  async function worker() {
+    while (cursor < unique.length) {
+      const address = unique[cursor++]
+      results.set(address, await probeLatency(address, options))
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(PING_CONCURRENCY, unique.length) }, worker))
+  return results
+}
 
 function normalize(rows) {
   const neighbors = new Map()
@@ -136,4 +191,5 @@ async function readNeighbors(options = {}) {
   return enrichNames(rows, resolver)
 }
 
-module.exports = { readNeighbors, parseWindows, parseIp, parseProc, parseArp }
+module.exports = { readNeighbors, parseWindows, parseIp, parseProc, parseArp, privateAddress, parsePingLatency, pingArguments, probeLatency, probeLatencies,
+  MAX_PING_TARGETS, PING_CONCURRENCY, PING_TIMEOUT_MS }

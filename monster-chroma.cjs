@@ -20,37 +20,58 @@ function createMonsterChroma({ fetch = globalThis.fetch, now = Date.now, schedul
   let session
   let heartbeat
   let lastHeartbeat = 0
+  let unavailableUntil = 0
+  let unavailableError
+  let state = { power: false, brightness: 100, hue: 0, saturation: 0 }
+  let desiredState = { ...state }
+  let revision = 0
+  let pending
+  let sending = false
 
   async function request(url, method, body) {
-    const response = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(900),
-    })
-    if (!response.ok) throw new Error('Razer Chroma is not responding. Start Monster Smart Desktop and Razer Synapse.')
+    let response
+    try {
+      response = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(900),
+      })
+    } catch {
+      throw new Error('Could not reach Razer Chroma. Start Monster Smart Desktop and Razer Synapse with Chroma enabled.')
+    }
+    if (!response.ok) throw new Error('Razer Chroma is not responding. Start Monster Smart Desktop and Razer Synapse with Chroma enabled.')
     return response.json().catch(() => ({}))
   }
 
   async function connect() {
     if (session) return session
-    const result = await request(SDK_URL, 'POST', {
-      title: 'Afterglow Overlay',
-      description: 'Room lighting effects for the Monster Neon',
-      author: { name: 'Afterglow Overlay', contact: 'local' },
-      device_supported: ['chromalink'],
-      category: 'application',
-    })
-    if (typeof result.uri !== 'string') throw new Error('Razer Chroma SDK did not provide a control session.')
-    let uri
-    try { uri = new URL(result.uri) } catch { throw new Error('Razer Chroma SDK returned an invalid control address.') }
-    if (uri.protocol !== 'http:' || !['localhost', '127.0.0.1', '::1'].includes(uri.hostname)) {
-      throw new Error('Razer Chroma SDK returned an unsafe control address.')
+    if (now() < unavailableUntil) throw unavailableError
+    try {
+      const result = await request(SDK_URL, 'POST', {
+        title: 'Afterglow Overlay',
+        description: 'Room lighting effects for the Monster Neon',
+        author: { name: 'Afterglow Overlay', contact: 'local' },
+        device_supported: ['chromalink'],
+        category: 'application',
+      })
+      if (typeof result.uri !== 'string') throw new Error('Razer Chroma SDK did not provide a control session.')
+      let uri
+      try { uri = new URL(result.uri) } catch { throw new Error('Razer Chroma SDK returned an invalid control address.') }
+      if (uri.protocol !== 'http:' || !['localhost', '127.0.0.1', '::1'].includes(uri.hostname)) {
+        throw new Error('Razer Chroma SDK returned an unsafe control address.')
+      }
+      session = uri.href.replace(/\/$/, '')
+      unavailableUntil = 0
+      unavailableError = undefined
+      lastHeartbeat = now()
+      heartbeat = scheduleHeartbeat()
+      return session
+    } catch (error) {
+      unavailableError = error
+      unavailableUntil = now() + 5000
+      throw error
     }
-    session = uri.href.replace(/\/$/, '')
-    lastHeartbeat = now()
-    heartbeat = scheduleHeartbeat()
-    return session
   }
 
   function scheduleHeartbeat() {
@@ -61,6 +82,8 @@ function createMonsterChroma({ fetch = globalThis.fetch, now = Date.now, schedul
         lastHeartbeat = now()
       } catch {
         session = undefined
+        unavailableError = new Error('Could not reach Razer Chroma. Start Monster Smart Desktop and Razer Synapse with Chroma enabled.')
+        unavailableUntil = now() + 5000
       } finally {
         if (session) heartbeat = scheduleHeartbeat()
       }
@@ -72,14 +95,88 @@ function createMonsterChroma({ fetch = globalThis.fetch, now = Date.now, schedul
   async function setColors(colors) {
     if (!Array.isArray(colors) || colors.length !== ZONES) throw new Error('Monster Neon needs five Chroma color zones.')
     const uri = await connect()
-    const result = await request(uri + '/chromalink', 'PUT', {
-      effect: 'CHROMA_CUSTOM',
-      param: colors.map(toBgr),
-    })
-    if (result.result !== undefined && result.result !== 0) {
-      throw new Error('Razer Chroma rejected the Monster Neon color update.')
+    try {
+      const result = await request(uri + '/chromalink', 'PUT', {
+        effect: 'CHROMA_CUSTOM',
+        param: colors.map(toBgr),
+      })
+      if (result.result !== undefined && result.result !== 0) {
+        throw new Error('Razer Chroma rejected the Monster Neon color update.')
+      }
+      unavailableUntil = 0
+      unavailableError = undefined
+      return { updated: ZONES, lastHeartbeat }
+    } catch (error) {
+      session = undefined
+      clear(heartbeat)
+      heartbeat = undefined
+      unavailableError = error
+      unavailableUntil = now() + 5000
+      throw error
     }
-    return { updated: ZONES, lastHeartbeat }
+  }
+
+  function stateSnapshot() { return { id: 'monster-neon', label: 'Neon', ...state } }
+
+  function setLight(update = {}) {
+    if (!update || typeof update !== 'object' || Array.isArray(update)) throw new Error('Choose a valid Neon control.')
+    const next = { ...desiredState }
+    if (update.power !== undefined) {
+      if (typeof update.power !== 'boolean') throw new Error('Choose a valid Neon power state.')
+      next.power = update.power
+      if (next.power && next.brightness <= 0) next.brightness = 100
+    }
+    if (update.brightness !== undefined) {
+      if (!Number.isFinite(update.brightness) || update.brightness < 0 || update.brightness > 100) {
+        throw new Error('Choose a Neon brightness from 0 to 100.')
+      }
+      next.brightness = update.brightness
+      next.power = next.brightness > 0
+    }
+    if (update.color !== undefined) {
+      const { hue, saturation } = update.color || {}
+      if (!Number.isFinite(hue) || hue < 0 || hue >= 360 || !Number.isFinite(saturation) || saturation < 0 || saturation > 100) {
+        throw new Error('Choose a valid Neon color.')
+      }
+      next.hue = hue
+      next.saturation = saturation
+    }
+    desiredState = next
+    const currentRevision = ++revision
+    const outputBrightness = next.power ? next.brightness : 0
+    const color = { hue: next.hue, saturation: next.saturation, brightness: outputBrightness }
+    return new Promise((resolve, reject) => {
+      if (pending) {
+        pending.waiters.push({ resolve, reject })
+        pending.next = next
+        pending.revision = currentRevision
+      } else pending = { color, next, revision: currentRevision, waiters: [{ resolve, reject }] }
+      // Each in-flight SDK write can have only one latest pending snapshot.
+      // This bounds drag-preview traffic instead of queuing every pointer event.
+      pending.color = color
+      if (!sending) void flushPending()
+    })
+  }
+
+  async function flushPending() {
+    sending = true
+    try {
+      while (pending) {
+        const batch = pending
+        pending = undefined
+        try {
+          const result = await setColors(Array.from({ length: ZONES }, () => batch.color))
+          state = batch.next
+          for (const waiter of batch.waiters) waiter.resolve({ ...result, accepted: true })
+        } catch (error) {
+          if (revision === batch.revision && !pending) desiredState = { ...state }
+          for (const waiter of batch.waiters) waiter.reject(error)
+        }
+      }
+    } finally {
+      sending = false
+      if (pending) void flushPending()
+    }
   }
 
   async function stop() {
@@ -96,7 +193,7 @@ function createMonsterChroma({ fetch = globalThis.fetch, now = Date.now, schedul
     }
   }
 
-  return { setColors, stop }
+  return { setColors, setLight, state: stateSnapshot, stop }
 }
 
 module.exports = { createMonsterChroma, toBgr }

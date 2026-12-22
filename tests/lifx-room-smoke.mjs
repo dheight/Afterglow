@@ -26,6 +26,7 @@ const room = '[data-widget-type="lifx-room"]';
 const control = label => `document.querySelector('${room} [aria-label="${label}"]')`;
 const button = label => `Array.from(document.querySelectorAll('${room} button')).find(button => button.textContent === '${label}')`;
 const canvas = `document.querySelector('${room} .lifx-room-screen-map')`;
+const roomMap = `document.querySelector('${room} .lifx-room-map')`;
 const fixture = `state.lifxRoom.extra.fixtures['000000000001']`;
 const fixture2 = `state.lifxRoom.extra.fixtures['000000000002']`;
 const setControl = (label, value) => `(() => {
@@ -40,10 +41,44 @@ await withBrowser(root, mock, async ({ evaluate, waitFor, mouse, drag, command, 
   await evaluate(`document.querySelector('#widget-add').click();
     document.querySelector('[data-add-widget="lifx-room"]').click()`);
   await waitFor(`document.querySelector('${room}') && !document.querySelector('${room}').classList.contains('entering')`);
+  const setWorkspaceZoom = value => evaluate(`(() => {
+    const input = document.querySelector('#canvas-zoom-number');
+    input.value = ${JSON.stringify(String(value))};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const backingMatchesZoom = `(() => {
+    const map = ${roomMap};
+    const displayScale = map.getBoundingClientRect().width / map.offsetWidth;
+    return Math.abs(map.width - Math.round(map.clientWidth * devicePixelRatio * displayScale)) <= 1;
+  })()`;
+  await setWorkspaceZoom(150);
+  await waitFor(backingMatchesZoom);
+  await setWorkspaceZoom(100);
+  await waitFor(backingMatchesZoom);
   await waitFor(`Boolean(${button('Place QA light')})`);
   await evaluate(`${button('Place QA light')}.click()`);
   await waitFor(`Boolean(${button('Place QA light 2')})`);
   await evaluate(`${button('Place QA light 2')}.click()`);
+  const markerDrag = await evaluate(`(() => {
+    const map = ${roomMap};
+    const bounds = map.getBoundingClientRect();
+    const marker = JSON.parse(map.dataset.fixtureMarkers).find(point => point.id === '000000000002');
+    const room = AfterglowLifxRoomLayout.rooms.find(item => item.id === 'bedroom-1');
+    const apartment = AfterglowLifxRoomLayout.roomLocalToApartment(room.id, .5, .5);
+    const world = AfterglowLifxRoomLayout.apartmentToWorld(apartment.x, apartment.y);
+    const target = AfterglowLifxRoomLayout.worldToCanvasPoint({ ...world, z: .5 }, JSON.parse(map.dataset.projection));
+    return { startX: bounds.left + marker.x * bounds.width, startY: bounds.top + marker.y * bounds.height,
+      targetX: target.x, targetY: target.y };
+  })()`);
+  await drag(markerDrag.startX, markerDrag.startY, markerDrag.targetX, markerDrag.targetY);
+  assert.equal(await evaluate(`${fixture2}.roomId`), 'bedroom-1', 'dragging the marker into a bedroom changes its apartment room');
+  await evaluate(`(() => {
+    const include = ${control('Include QA light 2 in active effect')};
+    include.checked = false;
+    include.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  assert.equal(await evaluate(`${fixture2}.roomId`), 'bedroom-1', 'selected light can be assigned to a bedroom');
+  assert.equal(await evaluate(`${fixture2}.includeInEffect`), false, 'effect membership is stored per light');
   await evaluate(`${fixture}.screenX = .25; ${fixture}.screenY = .3;
     ${fixture2}.screenX = .75; ${fixture2}.screenY = .7`);
   await evaluate(setControl('Room effect', 'screen'));
@@ -131,6 +166,10 @@ await withBrowser(root, mock, async ({ evaluate, waitFor, mouse, drag, command, 
   assert.equal(started.samplingArea, 200);
   assert.equal(started.fixtures.find(light => light.id === '000000000001').screenX, 0.25);
   assert.equal(started.fixtures.find(light => light.id === '000000000001').screenY, 0.35);
+  assert.equal(started.fixtures.find(light => light.id === '000000000001').includeInEffect, true);
+  assert.equal(started.fixtures.find(light => light.id === '000000000002').includeInEffect, false);
+  assert.ok(started.fixtures.find(light => light.id === '000000000002').x > 1,
+    'bedroom light is transformed into apartment-wide effect coordinates');
   const sameGeometry = await evaluate(`JSON.stringify(AfterglowRoomSampling.samplingRegion(
     qaRoomStarts[0].fixtures.find(light => light.id === '000000000001'), qaRoomStarts[0].screenPlacement,
     qaRoomStarts[0].samplingArea / 100)) === ${canvas}.dataset.region`);
@@ -151,6 +190,8 @@ await withBrowser(root, mock, async ({ evaluate, waitFor, mouse, drag, command, 
   assert.equal(await evaluate(`${fixture}.screenX`), 0.25);
   assert.equal(await evaluate(`${fixture}.screenY`), 0.35);
   assert.equal(await evaluate(`${fixture}.sampleRegion.shape`), 'circle');
+  assert.equal(await evaluate(`${fixture2}.roomId`), 'bedroom-1', 'room assignment persists after reload');
+  assert.equal(await evaluate(`${fixture2}.includeInEffect`), false, 'effect inclusion persists after reload');
   assert.equal(await evaluate(`${control('Color theme')}.value`), 'pastels');
   assert.equal(await evaluate(`${control('Room effect')}.value`), 'chase');
   assert.equal(await evaluate(`${control('Effect speed')}.value`), '0.02');

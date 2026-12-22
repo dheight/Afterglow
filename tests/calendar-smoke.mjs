@@ -13,15 +13,22 @@ const credentials = {
 };
 const tokenEndpoint = 'https://oauth2.googleapis.com/token';
 const scope = 'https://www.googleapis.com/auth/calendar.events.readonly';
+let encryptCount = 0;
+let shouldReEncrypt = false;
 const safeStorage = {
   isAsyncEncryptionAvailable: async () => true,
   getSelectedStorageBackend: () => 'mock-secret-store',
-  encryptStringAsync: async input => Buffer.from('mock-keychain:' + Buffer.from(input).toString('base64')),
-  decryptStringAsync: async data => Buffer.from(data.toString().slice('mock-keychain:'.length), 'base64').toString(),
+  encryptStringAsync: async input => Buffer.from('mock-keychain:' + (++encryptCount) + ':' + Buffer.from(input).toString('base64')),
+  decryptStringAsync: async data => {
+    const match = data.toString().match(/^mock-keychain:\d+:(.*)$/);
+    assert.ok(match);
+    return { result: Buffer.from(match[1], 'base64').toString(), shouldReEncrypt };
+  },
 };
 let authUrl;
 const tokenRequests = [];
 const eventRequests = [];
+const eventQueries = [];
 let rejectGrant = false;
 const fetchProvider = async (url, init) => {
   if (url === tokenEndpoint) {
@@ -44,6 +51,7 @@ const fetchProvider = async (url, init) => {
   const endpoint = new URL(url);
   assert.equal(endpoint.origin + endpoint.pathname, 'https://www.googleapis.com/calendar/v3/calendars/primary/events');
   assert.equal(endpoint.searchParams.get('singleEvents'), 'true');
+  eventQueries.push(endpoint.searchParams);
   eventRequests.push(init.headers.Authorization);
   return Response.json({ items: [
     { id: 'all-day', start: { date: '2026-11-15' }, end: { date: '2026-11-16' } },
@@ -91,10 +99,17 @@ try {
   assert.equal(first[1].title, 'Timed event');
   assert.equal(first[1].allDay, false);
   assert.deepEqual(eventRequests, ['Bearer mock_access']);
+  const monthEvents = await calendar.events({ start: '2026-11-01', end: '2026-12-01' });
+  assert.equal(monthEvents.length, 2);
+  assert.equal(eventQueries.at(-1).get('timeMin'), new Date(2026, 10, 1).toISOString());
+  assert.equal(eventQueries.at(-1).get('timeMax'), new Date(2026, 11, 1).toISOString());
 
   const restarted = calendarModule.createCalendar(options);
+  const oldEncrypted = await readFile(storagePath, 'utf8');
+  shouldReEncrypt = true;
   await restarted.load();
   assert.deepEqual(restarted.status(), { connected: true, persistent: true });
+  assert.notEqual(await readFile(storagePath, 'utf8'), oldEncrypted);
   await restarted.events();
   assert.equal(tokenRequests.length, 2);
   assert.equal(eventRequests.at(-1), 'Bearer mock_refreshed_access');

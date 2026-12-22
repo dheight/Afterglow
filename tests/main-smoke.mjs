@@ -21,20 +21,63 @@ let chromiumOnline = true;
 let directOnline = true;
 let localServiceStatus = 401;
 let localServiceNetworkFailure = false;
+let chromaUnavailable = false;
+let steamNewsHttpStatus = 200;
 const browserFetch = async (url, options) => {
   requestedUrls.push({ url: String(url), transport: 'Chromium', options });
-  if (String(url).startsWith('https://api.steampowered.com/')) {
-    return Response.json({ appnews: { newsitems: [{ gid: 'qa', title: 'QA Steam headline',
-      url: 'http://store.steampowered.com/news/', date: 1700000000 }] } });
+  if (String(url).startsWith('https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/')) {
+    return Response.json({ response: { result: 1, player_count: 4321 } });
+  }
+  if (String(url).startsWith('https://store.steampowered.com/feeds/news/collection/featured/')) {
+    if (steamNewsHttpStatus !== 200) return new Response(null, { status: steamNewsHttpStatus });
+    return new Response('<rss><item><guid>qa</guid><title>QA Steam headline</title><link>https://store.steampowered.com/news/externalpost/steamdb/qa/</link>' +
+      '<source>SteamDB</source><description>Featured Steam update</description><pubDate>Wed, 25 Nov 2026 12:00:00 GMT</pubDate></item></rss>',
+      { headers: { 'content-type': 'application/rss+xml' } });
+  }
+  if (String(url).startsWith('https://store.steampowered.com/feeds/news/collection/steam/')) {
+    return new Response('<rss><item><guid>rss</guid><title>QA official Steam headline</title><link>https://store.steampowered.com/news/collection/steam/view/qa/</link></item></rss>',
+      { headers: { 'content-type': 'application/rss+xml' } });
+  }
+  if (String(url).startsWith('https://store.steampowered.com/charts/mostplayed/')) {
+    return new Response('<table><tr><td>1</td><td><a href="/app/440/">QA Most Played</a></td><td>12,345</td><td>15,000</td></tr></table>', { headers: { 'content-type': 'text/html' } });
+  }
+  if (String(url).startsWith('https://store.steampowered.com/api/featuredcategories/')) {
+    const item = (id, name, discount) => ({ id, name, discount_percent: discount, final_price: 1000, original_price: 2000,
+      currency: 'USD', header_image: 'https://shared.akamai.steamstatic.com/apps/' + id + '.jpg' });
+    return Response.json({ new_releases: { items: [item(100, 'QA New Release', 0)] },
+      top_sellers: { items: [item(200, 'QA Popular Game', 10)] },
+      specials: { items: [item(300, 'QA Featured Deal', 65)] } });
+  }
+  if (String(url).startsWith('https://api.gg.deals/v1/prices/by-steam-app-id/')) {
+    return Response.json({ success: true, data: { '440': { title: 'QA Steam Game', url: 'https://gg.deals/game/qa-steam-game/?ref=qa',
+      prices: { currentRetail: '4.99', currentKeyshops: '2.99', historicalRetail: '1.99', historicalKeyshops: '1.49', currency: 'USD' } } } });
+  }
+  if (String(url).startsWith('https://api.gg.deals/v1/bundles/by-steam-app-id/')) {
+    return Response.json({ success: true, data: { '440': { title: 'QA Steam Game', url: 'https://gg.deals/game/qa-steam-game/', bundles: [] } } });
   }
   if (!chromiumOnline) throw new TypeError('fetch failed');
   return forecast();
 };
 const directFetch = async (url, options) => {
   requestedUrls.push({ url: String(url), transport: 'direct', options });
+  if (String(url) === 'http://localhost:54235/razer/chromasdk') {
+    if (chromaUnavailable) throw new TypeError('connection refused');
+    return Response.json({ uri: 'http://localhost:54235/razer/chromasdk/session/qa' });
+  }
+  if (String(url).startsWith('http://localhost:54235/razer/chromasdk/session/qa')) {
+    if (chromaUnavailable) throw new TypeError('connection refused');
+    return Response.json({ result: 0 });
+  }
   if (String(url).startsWith('http://192.168.1.20:8096/')) {
     if (localServiceNetworkFailure) throw new TypeError('connection refused');
     return new Response(null, { status: localServiceStatus });
+  }
+  const localUrl = new URL(String(url));
+  if (localUrl.hostname === '10.0.0.231' && localUrl.pathname.endsWith('/api/v3/calendar')) {
+    if (localUrl.port === '7878') return Response.json([
+      { id: 501, title: 'QA upcoming movie', year: 2026, digitalRelease: '2026-11-28' },
+    ]);
+    return Response.json([]);
   }
   if (!directOnline) throw new TypeError('fetch failed');
   return forecast();
@@ -51,6 +94,7 @@ let window;
 let mediaHandler;
 let registeredSchemes;
 let exit;
+let fileBrowserDialogOptions;
 const apiOrigin = 'https://api.open-meteo.com/v1/forecast';
 const desktop = { x: 1440, y: -10, width: 1600, height: 900 };
 let cursor = { x: 1500, y: 700 };
@@ -143,7 +187,10 @@ const electron = {
     registerSchemesAsPrivileged: schemes => { registeredSchemes = schemes; },
     handle: (_scheme, handler) => { mediaHandler = handler; },
   },
-  dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [mediaPath] }) },
+  dialog: { showOpenDialog: async (_owner, options) => {
+    fileBrowserDialogOptions = options;
+    return { canceled: false, filePaths: [options?.properties?.includes('openDirectory') ? settingsDir : mediaPath] };
+  } },
   shell: { openExternal: url => openedStories.push(url) },
 };
 
@@ -182,8 +229,100 @@ try {
   assert.equal(window.visible, false);
   shortcuts.get('Shift+Tab')();
   assert.equal(window.visible, true);
-  const event = { sender: window.webContents, senderFrame: { url: pathToFileURL(window.file).href } };
+
+  const toggle = shortcuts.get('Shift+Tab');
+  toggle();
+  const focusCalls = [];
+  let finishCapture, failRestore;
+  context.testFocus = {
+    capture(handle) {
+      focusCalls.push(['capture', handle]);
+      return new Promise(resolve => { finishCapture = resolve; });
+    },
+    restore(handle, target) {
+      focusCalls.push(['restore', handle, target]);
+      return new Promise((_resolve, reject) => { failRestore = reject; });
+    },
+  };
+  vm.runInContext(`
+    globalThis.originalFocus = { handle: overlayHandle, ...overlayFocus };
+    overlayHandle = () => '100';
+    Object.assign(overlayFocus, testFocus);
+  `, context);
+  const open = toggle();
+  const close = toggle();
+  assert.equal(window.visible, false);
+  finishCapture('200:300');
+  await open;
+  assert.equal(window.visible, true);
+  assert.deepEqual(focusCalls, [['capture', '100'], ['restore', '100', '200:300']]);
+  const reopen = toggle();
+  failRestore(new Error('Focus helper disconnected'));
+  await close;
+  assert.equal(window.visible, false);
+  assert.deepEqual(focusCalls.at(-1), ['capture', '100']);
+  finishCapture(null);
+  await reopen;
+  assert.equal(window.visible, true);
+  vm.runInContext(`
+    overlayHandle = originalFocus.handle;
+    overlayFocus.capture = originalFocus.capture;
+    overlayFocus.restore = originalFocus.restore;
+    delete globalThis.originalFocus;
+    delete globalThis.testFocus;
+  `, context);
+
+  window.webContents.mainFrame = { url: pathToFileURL(window.file).href };
+  const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
   const invoke = (name, ...args) => channels.get('overlay:' + name)(event, ...args);
+  const rpgMap = { width: 8, height: 8, cells: Array.from({ length: 8 }, (_, y) => Array.from({ length: 8 }, (_, x) => x === 0 || y === 0 || x === 7 || y === 7 ? '#' : '.')),
+    start: { x: 1, y: 1 }, exit: { x: 6, y: 6 } };
+  rpgMap.cells[6][6] = '>';
+  const rpgFloor = { id: 'floor-1', seed: 42, map: rpgMap, enemies: [], items: [], discovered: [] };
+  const rpgSession = { schemaVersion: 1, contentVersion: 1, sessionId: 'descend-test', seed: 42, rngState: 42, itemCounter: 0, turn: 0, activeFloor: 0,
+    floors: [rpgFloor, structuredClone(rpgFloor), structuredClone(rpgFloor)], town: { id: 'town', seed: 42, map: rpgMap, actors: [], enemies: [], items: [], discovered: [] },
+    location: 'town', lastRunResult: null, commandLog: [], player: { x: 1, y: 1, hp: 100, maxHp: 100, mana: 40, maxMana: 40,
+      level: 1, xp: 0, attributes: { str: 10, dex: 10, int: 10, vit: 10 }, gold: 10, inventory: [], equipment: {}, cooldowns: {}, effects: [], recoverable: [],
+      perkPoints: 0, attributePoints: 0, perks: {} }, quest: { id: 'test-quest', active: false, completed: false }, status: 'town', log: ['test'] };
+  const rpgSaveId = '9ca8403f-e475-4d0c-95fb-60b6daea8c9b';
+  assert.deepEqual(await invoke('rpg-save-put', { id: rpgSaveId, label: 'IPC smoke', session: rpgSession }, 0), { ok: true, revision: 1 });
+  assert.equal((await invoke('rpg-save-get', rpgSaveId)).save.session.seed, 42);
+  assert.equal((await invoke('rpg-saves-list')).saves[0].label, 'IPC smoke');
+  assert.deepEqual(await invoke('rpg-save-put', { id: rpgSaveId, label: 'Stale', session: rpgSession }, 0), { ok: false, conflict: true, revision: 1 });
+  const storedRpgSaves = JSON.parse(await readFile(join(settingsDir, 'overlay-settings.json'), 'utf8')).rpgSaves;
+  assert.equal(storedRpgSaves.version, 1, 'RPG saves persist separately from widget layout settings');
+  assert.throws(() => channels.get('overlay:rpg-save-get')({ sender: {}, senderFrame: { url: 'https://example.com' } }, rpgSaveId), /Untrusted overlay request/);
+  assert.deepEqual(await invoke('rpg-save-remove', rpgSaveId, 1), { ok: true, revision: 2 });
+  console.log('RPG save IPC validates sessions, writes atomically into its settings record, rejects stale revisions, and refuses untrusted frames.');
+  const initialFolder = await invoke('files-initial');
+  assert.equal(initialFolder.name, settingsDir.split(/[\\/]/).at(-1));
+  assert.equal((await invoke('files-list', initialFolder.key, [])).some(row => row.name === 'test video.mp4'), true);
+  const fileBrowserSettings = JSON.parse(await readFile(join(settingsDir, 'overlay-settings.json'), 'utf8')).fileBrowser;
+  assert.equal(fileBrowserSettings.lastFolderPath, settingsDir);
+  assert.equal(JSON.stringify(fileBrowserSettings).includes(initialFolder.key), false, 'ephemeral access key is not persisted');
+  const chosenFolder = await invoke('files-choose');
+  assert.equal(fileBrowserDialogOptions.defaultPath, settingsDir);
+  assert.equal(fileBrowserDialogOptions.properties.includes('openDirectory'), true);
+  assert.notEqual(chosenFolder.key, initialFolder.key, 'each granted root gets a fresh key');
+  console.log('File Browser restores its canonical folder and persists no access key.');
+  const neonControl = await invoke('monster-neon-set', { power: true, color: { hue: 30, saturation: 90 } });
+  assert.equal(neonControl.accepted, true);
+  assert.deepEqual(requestedUrls.filter(({ url }) => url.includes('/razer/chromasdk')).map(({ url }) => url), [
+    'http://localhost:54235/razer/chromasdk',
+    'http://localhost:54235/razer/chromasdk/session/qa/chromalink',
+  ]);
+  console.log('Monster Neon IPC reaches only its isolated ChromaLink bridge.');
+  chromaUnavailable = true;
+  const neonRequestCount = requestedUrls.filter(({ url }) => url.includes('/razer/chromasdk')).length;
+  const neonOffline = await invoke('monster-neon-set', { color: { hue: 50, saturation: 70 } });
+  assert.match(neonOffline.error, /Could not reach Razer Chroma/);
+  const requestCountAfterFailure = requestedUrls.filter(({ url }) => url.includes('/razer/chromasdk')).length;
+  const neonOfflineBackoff = await invoke('monster-neon-set', { color: { hue: 100, saturation: 85 } });
+  assert.match(neonOfflineBackoff.error, /Could not reach Razer Chroma/);
+  assert.equal(requestedUrls.filter(({ url }) => url.includes('/razer/chromasdk')).length, requestCountAfterFailure);
+  assert.equal(requestCountAfterFailure, neonRequestCount + 1, 'Chroma failure resolves as structured IPC data and subsequent drag previews use backoff');
+  console.log('Unavailable Chroma returns structured widget errors without Electron IPC rejection spam or retry storms.');
+  requestedUrls.length = 0;
   const windowName = invoke('prepare-widget-popout', { title: 'Notes', width: 360, height: 280 });
   assert.equal(window.windowOpenHandler({ url: 'https://example.com', frameName: windowName }).action, 'deny');
   const popout = window.windowOpenHandler({ url: 'about:blank', frameName: windowName });
@@ -284,11 +423,38 @@ try {
   const weatherCache = JSON.parse(await readFile(join(settingsDir, 'overlay-settings.json'), 'utf8')).weather;
   assert.equal(weatherCache['45.84,-119.7'].data.current.temperature_2m, 75);
 
-  await assert.rejects(invoke('widget-data', 'steamNews', { appId: 'invalid' }), /valid Steam App ID/);
-  const steam = await invoke('widget-data', 'steamNews', { appId: '440' });
+  const steam = await invoke('widget-data', 'steamNews');
   assert.equal(steam[0].title, 'QA Steam headline');
-  assert.equal(steam[0].url, 'https://store.steampowered.com/news/');
-  assert.equal(new URL(requestedUrls.at(-1).url).searchParams.get('appid'), '440');
+  assert.equal(steam[0].source, 'SteamDB');
+  assert.equal(steam[0].summary, 'Featured Steam update');
+  assert.equal(steam[0].url, 'https://store.steampowered.com/news/externalpost/steamdb/qa/');
+  assert.ok(requestedUrls.some(({ url }) => String(url).includes('/feeds/news/collection/featured/')));
+  const steamMostPlayed = await invoke('widget-data', 'steamMostPlayed');
+  assert.equal(steamMostPlayed.games[0].playerCount, 12345);
+  const steamPlayerCount = await invoke('widget-data', 'steamPlayerCount', { appId: 440 });
+  assert.equal(steamPlayerCount.playerCount, 4321);
+  assert.equal(steamPlayerCount.history.length, 1);
+  assert.deepEqual((await invoke('widget-data', 'steamPlayerHistory', { appId: 440 })).history, steamPlayerCount.history);
+  const savedPlayerHistory = JSON.parse(await readFile(join(settingsDir, 'overlay-settings.json'), 'utf8')).steamPlayerHistory;
+  assert.equal(savedPlayerHistory.games['440'][0][1], 4321, 'only the local hourly player sample is persisted');
+  const steamStore = await invoke('widget-data', 'steamStore');
+  assert.equal(steamStore.releases[0].name, 'QA New Release');
+  assert.equal(steamStore.popular[0].name, 'QA Popular Game');
+  assert.equal(steamStore.discounts[0].discount, 65);
+  assert.equal(steamStore.discounts[0].steamDbUrl, 'https://steamdb.info/app/300/');
+  await assert.rejects(invoke('widget-data', 'ggDealsPrices', { appIds: ['440'] }), /GG\.deals API key/);
+  await invoke('gg-deals-key-set', 'qa-session-key');
+  assert.deepEqual(await invoke('gg-deals-config'), { configured: true, persistent: false });
+  const prices = await invoke('widget-data', 'ggDealsPrices', { appIds: ['440'], region: 'us' });
+  assert.equal(prices[0].currentRetail, 4.99);
+  assert.equal(prices[0].url, 'https://gg.deals/game/qa-steam-game/?ref=qa');
+  const pricesRequest = new URL(requestedUrls.at(-1).url);
+  assert.equal(pricesRequest.origin, 'https://api.gg.deals');
+  assert.equal(pricesRequest.searchParams.get('key'), 'qa-session-key');
+  const bundles = await invoke('widget-data', 'ggDealsBundles', { appIds: ['440'], region: 'us' });
+  assert.deepEqual(bundles, []);
+  const savedDeals = JSON.parse(await readFile(join(settingsDir, 'overlay-settings.json'), 'utf8')).ggDeals;
+  assert.equal(JSON.stringify(savedDeals || {}).includes('qa-session-key'), false);
 
   await invoke('local-services-set', { id: 'jellyfin', address: '192.168.1.20', port: 8096, secret: 'apitoken' });
   const rejectedCredential = await invoke('widget-data', 'jellyfin');
@@ -301,6 +467,15 @@ try {
     'network failures preserve their distinct actionable message in structured IPC data');
   assert.equal(typeof unavailableService.localServiceError, 'string');
   console.log('Local-service HTTP authentication and network failures returned structured IPC errors without handler rejection.');
+
+  await invoke('local-services-set', { id: 'radarr', port: 7878, secret: 'radarr-key' });
+  const mergedCalendar = await invoke('widget-data', 'calendar', { range: { start: '2026-11-01', end: '2026-12-01' } });
+  assert.equal(mergedCalendar.sources.google, 'not-configured');
+  assert.equal(mergedCalendar.sources.radarr, 'ready');
+  assert.equal(mergedCalendar.events.some(event => event.source === 'radarr' && event.title === 'QA upcoming movie'), true,
+    'Radarr events appear in the main Calendar even when Google Calendar is disconnected');
+  assert.ok(requestedUrls.some(({ url }) => String(url).includes('/api/v3/calendar?start=2026-11-01&end=2026-12-01')),
+    'the main Calendar requests the displayed month from Radarr');
 
   assert.throws(() => invoke('open-story', 'javascript:alert(1)'), /Invalid Hacker News story ID/);
   invoke('open-story', 123);

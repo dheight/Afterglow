@@ -44,6 +44,13 @@ const mock = `
           { id: 'ethereum', name: 'Ethereum', symbol: 'ETH', rank: 2, price: 5000, change: -1 },
           { id: 'solana', name: 'Solana', symbol: 'SOL', rank: 3, price: 120, change: 9 },
         ] },
+        financeStocks: { fetchedAt: Date.now(), delayed: true, rows: ['AAPL', 'AMD', 'AMZN', 'AVGO', 'CAT', 'COST', 'GOOGL', 'JPM', 'KO', 'LLY', 'MA', 'META', 'MSFT', 'NFLX', 'NVDA', 'ORCL', 'TSLA', 'V', 'WMT', 'XOM'].map((symbol, index) => ({
+          symbol, company: symbol + ' Corporation', price: 100 + index, change: index - 10,
+          lastTrade: '11/22/2026 11:00 AM ET', delayed: true,
+        })) },
+        financeTreasury: { date: '2026-11-20', rates: [
+          { tenor: '2 Yr', yield: 3.6, change: .05 }, { tenor: '10 Yr', yield: 4.1, change: .1 },
+        ] },
       };
       if (!(type in feeds)) throw new Error('Unexpected API request: ' + type);
       return feeds[type];
@@ -103,6 +110,56 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
   await click(refreshWeather);
   await waitFor(`!${visible(`${weather} .widget-error`)}`);
   console.log('Weather kept the last reading during provider failure, displayed a friendly error, and recovered on retry.');
+
+  const tripleClick = async selector => {
+    const [x, y] = await center(selector);
+    for (let clickCount = 1; clickCount <= 3; clickCount++) {
+      await command('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount });
+      await command('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount });
+      await delay(40);
+    }
+  };
+  const privateSettings = '#private-widget-settings';
+  const weatherVisibility = `${privateSettings} input[data-regular-widget="weather"]`;
+  await tripleClick('.build-version');
+  await waitFor('document.body.dataset.privateMode === "true"');
+  assert.equal(await evaluate(visible('#private-mode-indicator')), true);
+  await click('#settings-open');
+  await waitFor(`!document.querySelector('${privateSettings}').hidden`);
+  assert.equal(await evaluate(`${exists(weatherVisibility)} && document.querySelector('${weatherVisibility}').checked`), true);
+  await click(weatherVisibility);
+  await waitFor(`!document.querySelector('${weatherVisibility}').checked`);
+  assert.equal(await evaluate(visible(weather)), true, 'Disabled widgets remain available while private mode is active');
+  const hiddenWidgetSaved = await evaluate(`(() => {
+    const saved = JSON.parse(localStorage.getItem('glass-overlay.v1'));
+    return saved.hiddenWidgetTypes.includes('weather') &&
+      saved.layouts.some(layout => layout.widgets.some(widget => widget.type === 'weather'));
+  })()`);
+  assert.equal(hiddenWidgetSaved, true, 'Disabling a widget persists its type without deleting its layout instance');
+  await click('#settings-close');
+  await click('#widget-add');
+  assert.equal(await evaluate(exists('[data-add-widget="weather"]')), true,
+    'Types disabled for regular mode stay in the private widget catalog');
+  await click('#widget-add');
+  await tripleClick('.build-version');
+  await waitFor('document.body.dataset.privateMode === "false"');
+  await waitFor(`!${visible(weather)}`);
+  assert.equal(await evaluate(exists(weather)), true, 'Disabled widget instance remains retained in the layout');
+  await click('#widget-add');
+  assert.equal(await evaluate(exists('[data-add-widget="weather"]')), false, 'Disabled type is omitted from regular widget catalog');
+  await click('#widget-add');
+  await tripleClick('.build-version');
+  await waitFor('document.body.dataset.privateMode === "true"');
+  await click('#settings-open');
+  await waitFor(`!document.querySelector('${privateSettings}').hidden`);
+  assert.equal(await evaluate(`!document.querySelector('${weatherVisibility}').checked`), true,
+    'Private settings restore persisted disabled state');
+  await click(weatherVisibility);
+  await click('#settings-close');
+  await tripleClick('.build-version');
+  await waitFor('document.body.dataset.privateMode === "false"');
+  await waitFor(visible(weather));
+  console.log('Triple-click Private Mode persisted widget visibility, kept disabled instances recoverable, and hid them from normal catalog/view.');
 
   const notes = card('notes');
   await click(action('notes', 'hide-title'));
@@ -233,8 +290,28 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
     assert.ok(Math.abs((framing.bounds.left+framing.bounds.right)/2-framing.workspace.centerX)<5);
     assert.ok(Math.abs((framing.bounds.top+framing.bounds.bottom)/2-framing.workspace.centerY)<5);
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('.layout-region.active')).visibility`), 'hidden');
+    assert.equal(await evaluate(`Array.from(document.querySelectorAll('.layout-region:not(.active)')).every(region => getComputedStyle(region).visibility === 'hidden')`), true,
+      'Inactive layout footprints stay out of the way while viewing one layout');
   }
   console.log('Selecting each layout fitted its visible widget cards and hid the active region outline.');
+  await click('#canvas-fit-all');
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'overview'`);
+  const overviewOwnership = await evaluate(`(() => {
+    const saved = JSON.parse(localStorage.getItem('glass-overlay.v1'));
+    const expected = saved.layouts.flatMap(layout => layout.widgets.map(widget => [widget.id, layout.id]));
+    const rendered = [...document.querySelectorAll('#canvas-scene > .widget')]
+      .filter(card => !card.hidden && !card.inert)
+      .map(card => [card.dataset.widgetId, card.dataset.layoutId]);
+    return { expected, rendered };
+  })()`);
+  assert.deepEqual(overviewOwnership.rendered.sort(), overviewOwnership.expected.sort(),
+    'Overview renders full interactive widget cards with their owning layout IDs');
+  await click('.layout-region[data-layout-id="default"] .layout-region-header');
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'layout' &&
+    document.querySelector('.layout-region.active').dataset.layoutId === 'default'`);
+  await click('#layout-tabs button:last-of-type');
+  await waitFor(`document.querySelector('#layout-tabs button:last-of-type').getAttribute('aria-selected') === 'true'`);
+  console.log('Overview shows each full widget card, and clicking a layout footprint opens that layout.');
   await waitFor(settled(item));
   const preMinimize = await evaluate(`(() => {
     const card = document.querySelector('${item}');
@@ -281,6 +358,18 @@ await withBrowser(root, mock, async ({ command, evaluate, waitFor, mouse, center
   await waitFor(`/Integration test headline/.test(document.querySelector('${card('news')}').innerText)`);
   await waitFor(`/Bitcoin/i.test(document.querySelector('${card('crypto')}').innerText)`);
   console.log('Crypto and Hacker News cards rendered stubbed provider responses.');
+
+  for (const [type, provider] of [['stocks', 'financeStocks'], ['treasury', 'financeTreasury']]) {
+    await click('#widget-add');
+    await click(`[data-add-widget="${type}"]`);
+    await waitFor(`qaCalls.some(([requested]) => requested === '${provider}')`);
+  }
+  await waitFor(`/AAPL/.test(document.querySelector('${card('stocks')}').innerText)`);
+  await waitFor(`/10 Yr/.test(document.querySelector('${card('treasury')}').innerText)`);
+  await waitFor(`/Nasdaq/.test(document.querySelector('${card('stocks')}').innerText)`);
+  await waitFor(`document.querySelector('${card('stocks')}').querySelectorAll('.finance-stock-row').length === 20`);
+  await waitFor(`document.querySelector('${card('stocks')}').querySelector('.finance-add-form').hidden`);
+  console.log('Twenty-symbol public Nasdaq Stocks and Treasury yields widgets rendered stubbed provider responses.');
 
   await click('#settings-open');
   await evaluate(`(() => {

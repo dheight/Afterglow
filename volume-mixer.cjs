@@ -52,9 +52,11 @@ interface IVolume {
     void GetMasterVolume(out float value);
 }
 public class MixerChannel {
+    public MixerChannel() { available = true; }
     public string id { get; set; }
     public string name { get; set; }
     public int volume { get; set; }
+    public bool available { get; set; }
 }
 public static class AfterglowMixer {
     static T Activate<T>(IDevice device) {
@@ -81,6 +83,7 @@ public static class AfterglowMixer {
         Activate<ISessions>(device).GetSessionEnumerator(out sessions);
         int count;
         sessions.GetCount(out count);
+        bool chatGptSession = false;
         for (int i = 0; i < count; i++) {
             object sessionObject;
             sessions.GetSession(i, out sessionObject);
@@ -94,10 +97,14 @@ public static class AfterglowMixer {
                 session.GetSessionInstanceIdentifier(out sessionId);
                 session.GetDisplayName(out name);
                 session.GetProcessId(out pid);
+                if ((name ?? "").IndexOf("ChatGPT", StringComparison.OrdinalIgnoreCase) >= 0) chatGptSession = true;
                 if (FileResource(name)) {
                     name = "System sounds";
                     if (pid != 0) {
-                        try { using (var process = Process.GetProcessById((int)pid)) name = process.ProcessName; }
+                        try { using (var process = Process.GetProcessById((int)pid)) {
+                            name = process.ProcessName;
+                            if (name.Equals("ChatGPT", StringComparison.OrdinalIgnoreCase)) chatGptSession = true;
+                        } }
                         catch (ArgumentException) { continue; }
                     }
                 }
@@ -113,6 +120,11 @@ public static class AfterglowMixer {
             } finally {
                 Marshal.ReleaseComObject(sessionObject);
             }
+        }
+        // Windows creates per-app audio sessions only after an app opens an audio stream.
+        // Keep ChatGPT visible while it is running so the mixer explains the missing session.
+        if (!chatGptSession && Process.GetProcessesByName("ChatGPT").Length > 0) {
+            channels.Add(new MixerChannel { id = "chatgpt-pending", name = "ChatGPT (no audio session)", volume = 100, available = false });
         }
         if (!found) throw new InvalidOperationException("The audio session is no longer active.");
         return channels;

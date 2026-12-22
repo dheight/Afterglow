@@ -32,15 +32,16 @@ window.AfterglowCrypto = (() => {
     const source = node('span', 'widget-caption', 'Top 50 by market cap · USD');
     const refresh = button('↻', 'icon-button');
     labelButton(refresh, 'Refresh crypto markets');
-    toolbar.append(source, refresh);
     const status = node('div', 'widget-caption');
+    status.classList.add('crypto-status');
     status.setAttribute('role', 'status');
     const tabs = node('div', 'crypto-tabs');
     tabs.setAttribute('aria-label', 'Sort crypto markets');
     const list = node('div', 'crypto-rows');
     const chart = node('section', 'crypto-detail');
     chart.hidden = true;
-    root.append(toolbar, tabs, status, list, chart);
+    toolbar.append(source, tabs, refresh, status);
+    root.append(toolbar, list, chart);
     content.append(root);
 
     let market = readSnapshot();
@@ -61,8 +62,10 @@ window.AfterglowCrypto = (() => {
     }
 
     function marketStatus(snapshot, message) {
-      source.textContent = snapshot ? snapshot.provider + ' · Top ' + snapshot.universe + ' by market cap · USD' : 'Top 50 by market cap · USD';
-      status.textContent = message || (snapshot?.stale ? 'Cached prices from ' + date(snapshot.fetchedAt) : '');
+      source.textContent = snapshot ? snapshot.provider + ' · Top ' + snapshot.universe : 'Top 50 · USD';
+      source.title = snapshot ? snapshot.provider + ' · Top ' + snapshot.universe + ' by market cap · USD' : 'Top 50 by market cap · USD';
+      status.textContent = message || (snapshot ? (snapshot.stale ? 'Cached · ' : 'Updated · ') + date(snapshot.fetchedAt) : '');
+      status.title = message || (snapshot ? (snapshot.stale ? 'Cached prices from ' : 'Market data updated ') + date(snapshot.fetchedAt) : '');
       status.hidden = !status.textContent;
     }
 
@@ -120,7 +123,7 @@ window.AfterglowCrypto = (() => {
 
     function openChart(asset, provider) {
       selection = { asset, provider };
-      tabs.hidden = list.hidden = true;
+      tabs.hidden = refresh.hidden = status.hidden = list.hidden = true;
       chart.hidden = false;
       const heading = node('div', 'crypto-chart-heading');
       const back = button('←', 'icon-button');
@@ -177,6 +180,8 @@ window.AfterglowCrypto = (() => {
         chart.hidden = true;
         chart.replaceChildren();
         tabs.hidden = list.hidden = false;
+        refresh.hidden = false;
+        marketStatus(market);
         const restored = [...list.children].find((row) => row.dataset.cryptoAsset === prior);
         (restored || tabs.firstElementChild).focus();
       });

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; media-src https:; base-uri 'none'; form-action 'none'; connect-src 'self'">
+  <title>Afterglow Overlay</title>
+  <link rel="stylesheet" href="overlay.css">
+  <link rel="stylesheet" href="extras.css">
+  <link rel="stylesheet" href="quake-globe.css">
+  <link rel="stylesheet" href="apartment-topology.css">
+  <link rel="stylesheet" href="crypto-widget.css">
+  <link rel="stylesheet" href="finance-widgets.css">
+  <link rel="stylesheet" href="steam-widgets.css">
+  <link rel="stylesheet" href="internet-radio.css">
+  <link rel="stylesheet" href="police-scanner.css">
+  <link rel="stylesheet" href="arcade/widget.css">
+  <script defer src="groups.js"></script>
+  <script defer src="quake-land.js"></script>
+  <script defer src="map-boundaries.js"></script>
+  <script defer src="quake-globe.js"></script>
+  <script defer src="public-widgets.js"></script>
+  <script defer src="map-feed-widgets.js"></script>
+  <script defer src="lifx-room-layout.js"></script>
+  <script defer src="apartment-topology.js"></script>
+  <script defer src="space-widget.js"></script>
+  <script defer src="air-traffic.js"></script>
+  <script defer src="finance-widgets.js"></script>
+  <script defer src="steam-widgets.js"></script>
+  <script defer src="internet-radio.js"></script>
+  <script defer src="police-scanner.js"></script>
+  <script defer src="android-touch.js"></script>
+  <script defer src="rpg/content.js"></script>
+  <script defer src="rpg/engine.js"></script>
+  <script defer src="rpg/descend-3d.js"></script>
+  <script defer src="rpg/widget.js"></script>
+  <script defer src="arcade/core.js"></script>
+  <script defer src="arcade/racing-3d.js"></script>
+  <script defer src="arcade/game-3d.js"></script>
+  <script defer src="arcade/survival-3d.js"></script>
+  <script defer src="arcade/expeditions-3d.js"></script>
+  <script defer src="arcade/platforms-3d.js"></script>
+  <script defer src="arcade/parkour-3d.js"></script>
+  <script defer src="arcade/strategy-3d.js"></script>
+  <script defer src="arcade/vendor/littlejs.js"></script>
+  <script defer src="arcade/race-renderer.js"></script>
+  <script defer src="arcade/widget.js"></script>
+  <script defer src="extras.js"></script>
+  <script defer src="seismic-ripple.js"></script>
+  <script defer src="effects.js"></script>
+  <script defer src="canvas.js"></script>
+  <script defer src="widget-catalog.js"></script>
+  <script defer src="crypto-widget.js"></script>
+  <link rel="stylesheet" href="android.css">
+  <script defer src="android-feeds.js"></script>
+  <script defer src="android-api.js"></script>
+  <script defer src="dashboard-touch.js"></script>
+  <script defer src="renderer.js"></script>
+</head>
+<body class="android-dashboard" data-theme="nord">
+  <div id="backdrop" aria-hidden="true"></div>
+  <header class="overlay-bar">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">◈</span><div><strong>Afterglow <span class="build-version" title="Triple-click to toggle Private Mode" aria-label="Version 1.4.4; triple-click to toggle Private Mode">1.4.4</span></strong></div><span id="private-mode-indicator" role="status" hidden>PRIVATE MODE</span></div>
+    <nav class="layouts" aria-label="Layouts">
+      <div id="layout-tabs" role="tablist" aria-label="Layouts"></div>
+      <div class="layout-actions">
+        <button type="button" class="icon-button" id="layout-add" title="Create layout" aria-label="Create layout">+</button>
+        <button type="button" class="icon-button" id="layout-remove" title="Delete current layout" aria-label="Delete current layout">−</button>
+      </div>
+    </nav>
+    <div class="toolbar">
+      <button type="button" class="primary" id="widget-add" aria-expanded="false">＋ Widget</button>
+      <div class="canvas-zoom-control">
+        <button type="button" id="canvas-reset" aria-haspopup="dialog" aria-expanded="false" title="Click to adjust zoom · Right-click to reset to 100%" aria-label="Canvas zoom: 100 percent">100%</button>
+        <div id="canvas-zoom-popover" class="canvas-zoom-popover" role="dialog" aria-label="Adjust canvas zoom" hidden>
+          <label for="canvas-zoom-number">Canvas zoom <output id="canvas-zoom-value">100%</output></label>
+          <input id="canvas-zoom-number" type="number" min="1.56" max="6400" step="0.1" value="100" inputmode="decimal" aria-label="Canvas zoom percent">
+          <input id="canvas-zoom-slider" type="range" min="0" max="1000" step="1" value="500" aria-label="Canvas zoom slider">
+          <small>Right-click the percentage to reset to 100%.</small>
+        </div>
+      </div>
+      <button type="button" class="icon-button" id="canvas-fit-all" title="Fit all layouts on the shared canvas" aria-label="Fit all layouts">▧</button>
+      <kbd id="shortcut-label" title="Toggle overlay">Shift + Tab</kbd>
+      <button type="button" class="icon-button" id="settings-open" title="Settings" aria-label="Settings">⚙</button>
+      <button type="button" class="icon-button" id="overlay-hide" title="Hide overlay" aria-label="Hide overlay">×</button>
+    </div>
+  </header>
+  <main id="workspace" aria-label="Widget workspace">
+    <div id="canvas-scene"></div>
+    <div id="empty"><span class="empty-icon" aria-hidden="true">◈</span><h1>Build this layout</h1><p>Add the widgets you want to see here.</p><button class="primary" type="button" id="empty-add">＋ Add a widget</button></div>
+  </main>
+  <div class="dashboard-zoom" role="group" aria-label="Dashboard zoom">
+    <button type="button" id="dashboard-zoom-out" aria-label="Zoom out">−</button>
+    <button type="button" id="dashboard-zoom-reset" aria-label="Reset dashboard zoom">100%</button>
+    <button type="button" id="dashboard-zoom-in" aria-label="Zoom in">＋</button>
+  </div>
+  <div id="status" class="visually-hidden" role="status"></div>
+  <section id="widget-menu" class="popout" aria-label="Add widgets" hidden><div class="catalog-header"><h2>Widget library</h2><input id="widget-search" type="search" aria-label="Search widgets" placeholder="Search widgets"></div><div id="widget-options"></div></section>
+  <dialog id="settings" class="panel">
+    <header class="dialog-header"><div><h2>Settings</h2><button type="button" id="settings-connections">Connections</button></div><button id="settings-close" type="button" class="icon-button" aria-label="Close settings">×</button></header>
+    <div class="settings-body">
+      <fieldset id="private-widget-settings" hidden><legend>Private Mode · regular widget visibility</legend><p class="widget-caption">Turn widgets off here to hide them in regular mode. Their layouts and settings are kept.</p><div id="private-widget-options"></div></fieldset>
+      <fieldset><legend>Theme</legend><div id="theme-options" class="theme-options"></div></fieldset>
+      <fieldset><legend>Theme rotation</legend>
+        <label class="setting-row"><span>Rotate selected themes</span><input id="theme-rotation-enabled" type="checkbox"></label>
+        <label class="setting-row"><span>Order</span><select id="theme-rotation-mode"><option value="ordered">In order</option><option value="shuffle">Shuffle</option></select></label>
+        <label class="setting-row"><span>Time before next theme</span><input id="theme-rotation-interval" type="range" min="1" max="180" step="1"><output id="theme-rotation-interval-value"></output></label>
+        <label class="setting-row"><span>Color bleed duration</span><input id="theme-rotation-fade" type="range" min="2" max="12" step="1"><output id="theme-rotation-fade-value"></output></label>
+        <small>Mark themes with the cycle checkbox beside each theme. Stars pin favorites to the top.</small>
+      </fieldset>
+      <fieldset><legend>Background</legend>
+        <div class="field-grid"><label>Background type<select id="background-type"><option value="theme">Theme</option><option value="color">Solid color</option><option value="media">Picture, GIF or video</option></select></label><label>Solid color<input type="color" id="background-color" value="#111825"></label></div>
+        <div class="setting-row"><span id="media-name">No media selected</span><button type="button" id="media-pick">Choose file</button></div>
+        <label class="setting-row" for="background-opacity">Opacity <input type="range" id="background-opacity" min="0" max="100" step="1"><output id="opacity-value"></output></label>
+      </fieldset>
+      <fieldset><legend>Widgets</legend><label class="setting-row"><span>Material</span><select id="widget-material"><option value="tinted">Tinted glass</option><option value="clear">Clear glass</option><option value="frosted">Frosted glass</option></select></label><label class="setting-row"><span>Snap widgets to grid</span><input id="widget-snap-grid" type="checkbox"></label><div class="setting-row"><button id="restore-titles" type="button">Restore all title bars in this layout</button></div><label class="setting-row"><span>Content padding</span><input type="range" id="widget-padding" min="0" max="32" step="1"><output id="padding-value"></output></label><label class="setting-row"><span>Glow</span><input type="range" id="widget-glow" min="0" max="100" step="1"><output id="glow-value"></output></label></fieldset>
+      <fieldset><legend>Background motion</legend><label class="setting-row"><span>Background effects</span><input id="background-effects" type="checkbox"></label><label>Intensity<select id="widget-motion"><option value="full">Full</option><option value="soft">Soft</option></select></label></fieldset>
+      <fieldset id="connections-section"><legend>Connections</legend><div id="local-connections"></div></fieldset>
+      <fieldset><legend>Overlay shortcut</legend><form id="shortcut-form"><div class="setting-row"><input id="shortcut-input" aria-label="Shortcut" placeholder="Shift+Tab" required><button type="submit">Save</button></div><p id="shortcut-error" role="status"></p></form></fieldset>
+    </div>
+  </dialog>
+  <dialog id="layout-dialog" class="panel compact">
+    <form id="layout-form">
+      <header class="dialog-header"><h2 id="layout-dialog-title">New layout</h2><button class="icon-button" id="layout-cancel" type="button" aria-label="Cancel">×</button></header>
+      <div class="settings-body"><label id="layout-name-field">Layout name<input id="layout-name" maxlength="36"></label><p id="layout-confirm-text" hidden></p><button type="submit" class="primary" id="layout-submit">Create layout</button></div>
+    </form>
+  </dialog>
+  <dialog id="widget-copy-dialog" class="panel compact">
+    <form id="widget-copy-form">
+      <header class="dialog-header"><h2>Copy widget</h2><button class="icon-button" id="widget-copy-cancel" type="button" aria-label="Cancel">×</button></header>
+      <div class="settings-body"><p id="widget-copy-label"></p><select id="widget-copy-layout" aria-label="Destination layout"></select><button type="submit" id="widget-copy-submit" class="primary">Copy to layout</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

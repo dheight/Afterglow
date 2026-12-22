@@ -11,6 +11,7 @@ window.AfterglowFileBrowser = {
     let signature;
     let version;
     let showing=false;
+    let rootRequest=0;
     const panel=node('div','file-browser');
     const tools=node('div','feed-toolbar');
     const choose=button('Choose folder');
@@ -109,10 +110,12 @@ window.AfterglowFileBrowser = {
       }
     }
     choose.addEventListener('click',async()=>{
+      const current=++rootRequest;
       try {
         const selectedRoot=await api.chooseLocalFolder();
+        if(current!==rootRequest)return;
         if(selectedRoot){root=selectedRoot;newFolder([]);}
-      } catch(error){status.textContent=readableError(error);}
+      } catch(error){if(current===rootRequest)status.textContent=readableError(error);}
     });
     refresh.addEventListener('click',()=>void load());
     up.addEventListener('click',()=>newFolder(path.slice(0,-1)));
@@ -131,6 +134,16 @@ window.AfterglowFileBrowser = {
     outside.addEventListener('click',()=>{if(selected&&!selected.directory)void api.openLocalFile(root.key,[...path,selected.name]).catch(error=>{status.textContent=readableError(error);});});
     close.addEventListener('click',()=>{resetPreview();controls();});
     controls();
+    if(api.getInitialLocalFolder){
+      const current=++rootRequest;
+      status.textContent='Opening your last folder…';
+      void api.getInitialLocalFolder().then(initialRoot=>{
+        if(current!==rootRequest||!initialRoot)return;
+        root=initialRoot;newFolder([]);
+      }).catch(error=>{
+        if(current===rootRequest)status.textContent=readableError(error);
+      });
+    }
     const timer=setInterval(()=>{
       if(!panel.isConnected)clearInterval(timer);
       else if(!document.hidden&&!panel.closest('.widget')?.hidden)void load();

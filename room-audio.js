@@ -17,7 +17,7 @@ window.roomAudioBands = (values, sampleRate, fftSize) => [[45, 220], [220, 2400]
   return Math.min(1, total / Math.max(1, last - first) / 175);
 });
 
-window.startRoomAudio = async () => {
+window.startRoomAudio = async ({ instruments = false } = {}) => {
   window.stopRoomAudio();
   const generation = audioGeneration;
   const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true,
@@ -56,22 +56,31 @@ window.startRoomAudio = async () => {
     // Analyse the loopback without connecting it to the speakers.
     source = context.createMediaStreamSource(stream);
     const analyser = context.createAnalyser();
-    analyser.fftSize = 1024;
-    analyser.smoothingTimeConstant = .35;
+    analyser.fftSize = instruments ? 4096 : 1024;
+    analyser.smoothingTimeConstant = instruments ? 0 : .35;
     source.connect(analyser);
     const values = new Uint8Array(analyser.frequencyBinCount);
+    const detect = instruments && createRoomMusicDetector(context.sampleRate, analyser.fftSize);
+    const spectrum = instruments && new Float32Array(analyser.frequencyBinCount);
+    const wave = instruments && new Float32Array(analyser.fftSize);
     let sending = false;
     timer = setInterval(async () => {
       if (stopped || sending) return;
       sending = true;
       try {
-        analyser.getByteFrequencyData(values);
-        await window.roomAudio.sendBands(window.roomAudioBands(values, context.sampleRate, analyser.fftSize));
+        if (detect) {
+          analyser.getFloatFrequencyData(spectrum);
+          analyser.getFloatTimeDomainData(wave);
+          await window.roomAudio.sendInstruments(detect(spectrum, wave, performance.now()));
+        } else {
+          analyser.getByteFrequencyData(values);
+          await window.roomAudio.sendBands(window.roomAudioBands(values, context.sampleRate, analyser.fftSize));
+        }
       } catch {
         stop();
         window.roomAudio.ended();
       } finally { sending = false; }
-    }, 40);
+    }, instruments ? 20 : 40);
     track.addEventListener('ended', () => { stop(); window.roomAudio.ended(); }, { once: true });
     return true;
   } catch (error) { stop(); throw error; }

@@ -1,15 +1,25 @@
-.crypto-dashboard,.crypto-detail { display:grid; gap:6px; }
+.widget-content:has(.crypto-dashboard) { display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+.crypto-dashboard { display:flex; flex-direction:column; flex:1; gap:5px; min-height:0; min-width:0; }
+.crypto-detail { display:flex; flex-direction:column; flex:1; gap:6px; min-height:0; min-width:0; overflow:hidden; }
 .crypto-toolbar,.crypto-chart-heading,.crypto-chart-stats {
   display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0;
 }
+.crypto-toolbar { flex:none; justify-content:flex-start; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; gap:4px; }
+.crypto-toolbar > .widget-caption { flex:0 1 145px; min-width:40px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.crypto-toolbar > .icon-button { flex:none; }
 .crypto-chart-heading { justify-content:flex-start; }
 .crypto-watch { margin-left:auto; flex:none; }
 .crypto-chart-stats { flex-wrap:wrap; font-variant-numeric:tabular-nums; }
 .crypto-chart-heading strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.crypto-tabs { display:flex; gap:4px; flex-wrap:wrap; }
-.crypto-tabs button { padding:3px 8px; font-size:11px; }
+.crypto-tabs { display:flex; flex:0 0 auto; gap:3px; flex-wrap:nowrap; min-width:0; }
+.crypto-tabs button { padding:2px 6px; font-size:10px; white-space:nowrap; }
 .crypto-tabs button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); }
-.crypto-rows { display:grid; gap:3px; }
+.crypto-status { flex:0 1 125px; min-width:30px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; line-height:1.2; }
+.crypto-status:empty { display:none; }
+.crypto-rows {
+  display:grid; flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:4px; align-content:start; align-items:start;
+}
 .crypto-row {
   display:flex; align-items:center; justify-content:space-between; text-align:left; gap:5px; padding:6px 8px;
   min-width:0; border-radius:4px; background:var(--shade); width:100%;
@@ -17,7 +27,7 @@
 .crypto-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .crypto-value { flex:none; text-align:right; font-variant-numeric:tabular-nums; }
 .crypto-row small { display:block; font-size:10px; }
-.crypto-plot { display:grid; gap:3px; }
+.crypto-plot { display:grid; flex:1; min-height:0; gap:3px; }
 .crypto-plot svg {
   display:block; width:100%; height:clamp(85px,18vh,175px); cursor:crosshair;
   background:color-mix(in srgb,var(--shade) 82%,transparent); border-radius:4px;

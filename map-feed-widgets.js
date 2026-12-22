@@ -4,11 +4,18 @@ window.AfterglowMapFeeds = (() => {
   const registry = {
     rss: {title:'RSS Reader', icon:'◔', caption:'Gaming, technology and world headlines', width:435, height:385, category:'Live feeds'},
     weathermap: {title:'Weather Map', icon:'◈', caption:'Regional wind, temperature and rain layers', width:485, height:416, category:'Live feeds'},
-    redditslideshow: {title:'Reddit Slideshow', icon:'▣', caption:'Images from a public subreddit or user feed', width:470, height:415, category:'Live feeds'},
   };
-  const feeds = {ars:'Ars Technica',redditGaming:'Reddit · r/gaming',redditTechnology:'Reddit · r/technology',twiv:'This Week in Videogames · Skill Up',bbc:'BBC World',verge:'The Verge'};
+  const feeds = {ars:'Ars Technica',twiv:'This Week in Videogames · Skill Up',bbc:'BBC World',verge:'The Verge'};
+  const retiredFeeds = {
+    redditGaming: 'Reddit discontinued native RSS feeds. This saved widget can no longer load its feed.',
+    redditTechnology: 'Reddit discontinued native RSS feeds. This saved widget can no longer load its feed.',
+  };
   for (const [id, title] of Object.entries(feeds)) {
     registry[`rss-${id}`] = { ...registry.rss, title, caption: 'Latest headlines from this RSS feed', category: 'RSS feeds' };
+  }
+  for (const id of Object.keys(retiredFeeds)) {
+    const title = id === 'redditGaming' ? 'Reddit · r/gaming (retired)' : 'Reddit · r/technology (retired)';
+    registry[`rss-${id}`] = { ...registry.rss, title, caption: retiredFeeds[id], category: 'RSS feeds', legacy: true };
   }
   const layers = {
     wind: { field: 'wind_speed_10m', unit: 'km/h', stops: [[0,'#19475c'],[10,'#206f91'],[20,'#2c9c9a'],[35,'#e5aa4f'],[50,'#e06d6a']] },
@@ -16,7 +23,7 @@ window.AfterglowMapFeeds = (() => {
     rain: { field: 'precipitation', unit: 'mm', stops: [[0,'transparent','Dry'],[.01,'#215e90','Trace'],[.5,'#1e9eaf'],[2,'#735ddb'],[5,'#bb60bf'],[10,'#ed78b0']] },
   };
   const imageHosts = ['cdn.arstechnica.net', 'i.ytimg.com'];
-  const imageDomains = ['bbci.co.uk', 'vox-cdn.com', 'redd.it'];
+  const imageDomains = ['bbci.co.uk', 'vox-cdn.com'];
 
   function articleImages(item, base) {
     const elements = (name) => Array.from(item.getElementsByTagNameNS('*', name));
@@ -41,316 +48,6 @@ window.AfterglowMapFeeds = (() => {
     return [...allowed];
   }
 
-  function redditMediaLinks(entry) {
-    const candidates = Array.from(entry.getElementsByTagNameNS('*', '*'))
-      .filter(element => ['content', 'enclosure', 'link', 'thumbnail'].includes(element.localName))
-      .map(element => element.getAttribute('url') || element.getAttribute('href'));
-    const markup = entry.querySelector('content, description, summary')?.textContent || '';
-    for (const match of markup.matchAll(/\b(?:src|href|poster)\s*=\s*(["'])(.*?)\1/gi)) {
-      candidates.push(match[2].replaceAll('&amp;', '&'));
-    }
-    return candidates.filter(Boolean);
-  }
-
-  function redditVideos(candidates, base) {
-    return [...new Set(candidates.flatMap(candidate => {
-      try {
-        const url = new URL(candidate, base);
-        if (url.protocol === 'https:' && !url.username && !url.password && !url.port &&
-            ['v.redd.it', 'preview.redd.it', 'i.redd.it'].includes(url.hostname) &&
-            (/\.(mp4|webm)$/i.test(url.pathname) || url.searchParams.get('format') === 'mp4')) return [url.href];
-      } catch {}
-      return [];
-    }))];
-  }
-
-  function redGifsEmbed(candidates, base) {
-    for (const candidate of candidates) {
-      try {
-        let url = new URL(candidate, base);
-        if (['www.reddit.com', 'reddit.com', 'out.reddit.com'].includes(url.hostname) &&
-            (url.hostname === 'out.reddit.com' || url.pathname === '/out')) {
-          const target = url.searchParams.get('url');
-          if (!target) continue;
-          url = new URL(target);
-        }
-        if (url.protocol !== 'https:' || url.username || url.password || url.port) continue;
-        const watch = ['redgifs.com', 'www.redgifs.com'].includes(url.hostname) &&
-          url.pathname.match(/^\/(?:watch|ifr)\/([a-z0-9-]{1,100})\/?$/i);
-        const poster = url.hostname === 'media.redgifs.com' &&
-          url.pathname.match(/^\/([a-z0-9]{1,100})-(?:mobile|poster)\.jpg$/i);
-        const id = watch?.[1] || poster?.[1];
-        if (id) return 'https://www.redgifs.com/ifr/' + id.toLowerCase();
-      } catch {}
-    }
-  }
-
-  function safeRedditUrl(value, base) {
-    try {
-      const url = new URL(value, base);
-      if (url.protocol === 'https:' && !url.username && !url.password && !url.port) return url.href;
-    } catch {}
-    return undefined;
-  }
-
-  function redditPageSlides(page, base = page?.base || 'https://www.reddit.com/') {
-    const candidates = Array.isArray(page?.slides) ? page.slides : [];
-    const slides = [];
-    const seen = new Set();
-    const add = (slide) => {
-      const url = slide.embed || slide.video || slide.image;
-      if (!url || seen.has(url)) return;
-      seen.add(url);
-      slides.push(slide);
-    };
-    for (const candidate of candidates) {
-      if (!candidate || typeof candidate !== 'object') continue;
-      const title = String(candidate.title || 'Reddit post').trim().slice(0, 500);
-      const link = safeRedditUrl(candidate.link, base);
-      const rawEmbed = safeRedditUrl(candidate.embed, base);
-      const embed = rawEmbed && redGifsEmbed([rawEmbed], base);
-      const rawVideo = safeRedditUrl(candidate.video, base);
-      const video = rawVideo && redditVideos([rawVideo], base)[0];
-      const rawImage = safeRedditUrl(candidate.image, base);
-      const image = rawImage && /\.(?:gif|jpe?g|png|webp|avif)(?:$|[?#])/i.test(rawImage) ? rawImage : undefined;
-      if (embed) add({ embed, image, title, link });
-      else if (video) add({ video, image, title, link });
-      else if (image) add({ image, title, link });
-    }
-    return slides;
-  }
-
-  function renderRedditSlideshow(content, widget, { node, button, api, save, isWidgetViewed }) {
-    const state = widget.extra ??= {};
-    const root = node('div', 'reddit-slideshow');
-    const form = node('form', 'feed-toolbar');
-    const source = node('input');
-    source.setAttribute('aria-label', 'Subreddit or Reddit user');
-    source.placeholder = 'r/news+games or u/username';
-    source.required = true;
-    source.maxLength = 270;
-    source.value = state.redditSource || 'r/EarthPorn';
-    const loadButton = node('button', '', 'Load');
-    loadButton.type = 'submit';
-    form.append(source, loadButton);
-    const status = node('div', 'widget-caption');
-    status.setAttribute('role', 'status');
-    const image = node('img', 'reddit-slideshow-image');
-    image.referrerPolicy = 'no-referrer';
-    image.decoding = 'async';
-    image.tabIndex = 0;
-    const video = node('video', 'reddit-slideshow-image');
-    video.muted = true;
-    video.loop = true;
-    video.playsInline = true;
-    video.preload = 'metadata';
-    video.tabIndex = 0;
-    const embed = node('iframe', 'reddit-slideshow-image');
-    embed.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-    embed.setAttribute('allow', 'autoplay https://www.redgifs.com; fullscreen https://www.redgifs.com');
-    embed.referrerPolicy = 'no-referrer';
-    embed.setAttribute('allowfullscreen', '');
-    const caption = node('strong', 'reddit-slide-caption');
-    const controls = node('div', 'feed-toolbar');
-    const previous = button('Previous');
-    const next = button('Next');
-    const play = button('Pause');
-    const open = button('Open post');
-    const presentation = button('Open in Presentation Mode');
-    const timing = node('select');
-    timing.setAttribute('aria-label', 'Reddit slide duration');
-    for (const seconds of [5, 8, 15, 30]) {
-      const option = node('option', '', seconds + ' seconds');
-      option.value = seconds;
-      timing.append(option);
-    }
-    timing.value = [5, 8, 15, 30].includes(state.redditSeconds) ? state.redditSeconds : 8;
-    const position = node('span', 'widget-caption');
-    position.setAttribute('aria-live', 'polite');
-    controls.append(previous, play, next, position, timing, open, presentation);
-    root.append(form, status, image, video, embed, caption, controls);
-    content.append(root);
-    let slides = [];
-    let index = 0;
-    let request = 0;
-    let loading = false;
-    let nextPage;
-    let nextPageAt = 0;
-    let nextPrefetchIndex = 8;
-    const visitedPages = new Set();
-    let playing = true;
-    let nextSlideAt = 0;
-    let nextRefreshAt = 0;
-    let lastTick = Date.now();
-    let wasViewed = false;
-
-    function syncVideo(viewed = isWidgetViewed(root)) {
-      const slide = slides[index];
-      const embedSource = playing && viewed ? slide?.embed : undefined;
-      embed.hidden = !embedSource;
-      if (embedSource && embed.getAttribute('src') !== embedSource) {
-        embed.title = slide.title;
-        embed.src = embedSource;
-      } else if (!embedSource) embed.removeAttribute('src');
-      image.hidden = !slide?.image || Boolean(slide.video || embedSource);
-      if (video.hidden || !playing || !viewed) video.pause();
-      else if (video.paused) void video.play().catch(() => {});
-    }
-
-    function show() {
-      const slide = slides[index];
-      caption.hidden = !slide;
-      video.hidden = !slide?.video;
-      image.hidden = !slide?.image || Boolean(slide.video);
-      if (!video.hidden && video.src !== slide.video) {
-        if (slide.image) video.poster = slide.image;
-        else video.removeAttribute('poster');
-        video.src = slide.video;
-        video.setAttribute('aria-label', slide.title);
-      } else if (video.hidden && video.hasAttribute('src')) {
-        video.removeAttribute('src');
-        video.load();
-      }
-      if (!image.hidden) {
-        if (image.src !== slide.image) image.src = slide.image;
-        image.alt = slide.title;
-      } else image.removeAttribute('src');
-      if (slide) caption.textContent = slide.title;
-      syncVideo();
-      previous.disabled = slides.length < 2;
-      next.disabled = slides.length < 2 && !nextPage;
-      open.disabled = !slide?.link;
-      play.textContent = playing ? 'Pause' : 'Play';
-      position.textContent = slide ? (index + 1) + ' / ' + slides.length : '';
-      nextSlideAt = Date.now() + Number(timing.value) * 1000;
-    }
-
-    function advance(direction) {
-      if (direction > 0 && index >= slides.length - 1 && nextPage && Date.now() >= nextPageAt) {
-        if (!loading) void load(nextPage);
-        nextSlideAt = Date.now() + 1000;
-        return;
-      }
-      if (slides.length < 2) return;
-      index = (index + direction + slides.length) % slides.length;
-      show();
-      if (direction > 0 && index >= nextPrefetchIndex && nextPage && Date.now() >= nextPageAt && !loading) {
-        void load(nextPage);
-      }
-    }
-
-    async function load(after) {
-      if (!isWidgetViewed(root)) {
-        request++;
-        loading = false;
-        nextRefreshAt = 0;
-        return;
-      }
-      const id = ++request;
-      const previousSlideCount = slides.length;
-      loading = true;
-      const feed = state.redditSource || 'r/EarthPorn';
-      if (!slides.length) status.textContent = 'Loading Reddit feed...';
-      if (!after) nextRefreshAt = Date.now() + 300000;
-      try {
-        if (!api?.fetchWidget) throw new Error('Reddit Slideshow requires the desktop app.');
-        const page = await api.fetchWidget('redditSlideshow', { source: feed, after });
-        if (typeof page?.feedError === 'string' && page.feedError) throw new Error(page.feedError);
-        if (!root.isConnected || id !== request) return;
-        const cursor = typeof page?.after === 'string' && /^t3_[a-z0-9]{1,20}$/i.test(page.after) ? page.after : undefined;
-        if (after) visitedPages.add(after);
-        if (after || !nextPage) nextPage = cursor && !visitedPages.has(cursor) ? cursor : undefined;
-        const knownImages = new Set(slides.map(slide => slide.embed || slide.video || slide.image));
-        const additions = redditPageSlides(page).filter(slide => {
-          const url = slide.embed || slide.video || slide.image;
-          if (knownImages.has(url)) return false;
-          knownImages.add(url);
-          return true;
-        });
-        const wasEmpty = !slides.length;
-        slides = slides.concat(additions);
-        nextPageAt = 0;
-        if (after) nextPrefetchIndex = Math.max(0, Math.min(previousSlideCount + 8, slides.length - 2));
-        else nextPrefetchIndex = Math.max(0, Math.min(8, slides.length - 2));
-        status.textContent = slides.length ? '' : 'The Reddit page rendered no supported image or video posts.';
-        if (wasEmpty) {
-          show();
-        } else if (after) {
-          previous.disabled = slides.length < 2;
-          next.disabled = slides.length < 2 && !nextPage;
-          position.textContent = (index + 1) + ' / ' + slides.length;
-        } else position.textContent = (index + 1) + ' / ' + slides.length;
-      } catch (reason) {
-        if (id === request) {
-          nextPageAt = Date.now() + 30000;
-          status.textContent = (slides.length ? 'Last slides retained. ' : '') +
-            String(reason?.message || 'Reddit feed unavailable.').replace(/^Error invoking remote method .*?: (?:Error: )?/, '');
-        }
-      } finally { if (id === request) loading = false; }
-    }
-    form.addEventListener('submit', event => {
-      event.preventDefault();
-      const feed = source.value.trim();
-      if (!feed) return;
-      if (state.redditSource !== feed) {
-        slides = [];
-        index = 0;
-        nextPage = undefined;
-        nextPageAt = 0;
-        nextPrefetchIndex = 8;
-        visitedPages.clear();
-      }
-      state.redditSource = feed;
-      save();
-      show();
-      void load();
-    });
-    previous.addEventListener('click', () => advance(-1));
-    next.addEventListener('click', () => advance(1));
-    function togglePlaying() {
-      playing = !playing;
-      show();
-    }
-    play.addEventListener('click', togglePlaying);
-    timing.addEventListener('change', () => { state.redditSeconds = Number(timing.value); save(); show(); });
-    const mediaKeydown = event => {
-      if (['ArrowLeft', 'PageUp'].includes(event.key)) advance(-1);
-      else if (['ArrowRight', 'PageDown'].includes(event.key)) advance(1);
-      else if (event.key === ' ') togglePlaying();
-      else return;
-      event.preventDefault();
-    };
-    image.addEventListener('keydown', mediaKeydown);
-    video.addEventListener('keydown', mediaKeydown);
-    open.addEventListener('click', () => {
-      const link = slides[index]?.link;
-      if (link) void api.openLink(link).catch(() => { status.textContent = 'Could not open the Reddit post.'; });
-    });
-    presentation.addEventListener('click', () => {
-      const match = source.value.trim().match(/^\/?(?:r\/([a-z0-9_]{2,32}(?:\+[a-z0-9_]{2,32}){0,49})|(?:u|user)\/([a-z0-9_-]{2,32}))\/?$/i);
-      if (!match) { status.textContent = 'Enter a subreddit or Reddit user.'; return; }
-      const path = match[1] ? 'r/' + match[1] + '/' : 'user/' + match[2] + '/submitted/';
-      void api.openLink('https://www.reddit.com/' + path + '?redditp=1')
-        .catch(() => { status.textContent = 'Could not open Reddit in the default browser.'; });
-    });
-    image.addEventListener('error', () => { status.textContent = 'This Reddit image is unavailable.'; });
-    video.addEventListener('error', () => { status.textContent = 'This Reddit video is unavailable.'; });
-    const timer = setInterval(() => {
-      if (!root.isConnected) { clearInterval(timer); return; }
-      const now = Date.now();
-      const viewed = isWidgetViewed(root);
-      if (viewed !== wasViewed) syncVideo(viewed);
-      if (!viewed || !wasViewed) nextSlideAt += now - lastTick;
-      wasViewed = viewed;
-      lastTick = now;
-      if (!viewed) return;
-      if (!loading && now >= nextRefreshAt) void load();
-      if (playing && now >= nextSlideAt) advance(1);
-    }, 1000);
-    show();
-    if (isWidgetViewed(root)) void load();
-  }
-
   function selectFeedEntries(doc, choice) {
     const candidates = Array.from(doc.querySelectorAll('item, entry')).map(item => {
       const title = item.querySelector('title')?.textContent.trim();
@@ -366,7 +63,6 @@ window.AfterglowMapFeeds = (() => {
   }
 
   function render(content, widget, { node, button, api, save, getLayoutWidgets, isWidgetViewed }) {
-    if (widget.type === 'redditslideshow') return renderRedditSlideshow(content, widget, { node, button, api, save, isWidgetViewed });
     const root = node('div','feed-widget');
     const tools = node('div','feed-toolbar');
     const select = node('select');
@@ -379,6 +75,12 @@ window.AfterglowMapFeeds = (() => {
     content.append(root);
     const fixedFeed = widget.type.startsWith('rss-') ? widget.type.slice(4) : undefined;
     const rss = widget.type === 'rss' || Boolean(fixedFeed);
+    if (fixedFeed && retiredFeeds[fixedFeed]) {
+      select.remove();
+      status.textContent = retiredFeeds[fixedFeed];
+      refresh.disabled = true;
+      return;
+    }
     if (fixedFeed) select.remove();
     const state = widget.extra ??= {};
     const options = rss ? feeds : {wind:'Wind',temperature:'Temperature',rain:'Precipitation'};
@@ -646,5 +348,5 @@ window.AfterglowMapFeeds = (() => {
       else if (!loading && isWidgetViewed(root) && Date.now() >= nextRefreshAt) void load();
     },1000);
   }
-  return {registry,render,redditPageSlides,selectFeedEntries};
+  return {registry,render,selectFeedEntries};
 })();

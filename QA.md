@@ -56,6 +56,7 @@ The browser suites use a local Chromium executable, temporary profiles, and prel
 | Home Assistant URL/route validation, secure and session-only credentials, device mapping and allowlisted service calls | Mock API and OS token store |
 | Radarr, Sonarr and Lidarr queues, downloads and health; Radarr catalog lookup and add with server-provided profile and folder | Mock API and Chromium fixtures |
 | NZBGet queue/history and file addition, Immich counts and file upload/duplicate feedback, Pi-hole v5/v6 statistics and v6 domain rules, Network observed neighbors and pin/unpin | Mock APIs, OS interfaces and browser IPC |
+| Network square-node latency bands, private-address-only ICMP probes, target/concurrency/time limits, timeout/null handling, and shell-free command arguments | `tests/network-latency.test.cjs`; widget fixture in `tests/widgets-smoke.mjs` |
 | Searchable categorized widget catalog and centralized Connections for LAN services, Home Assistant and Google Calendar | Chromium and visual review |
 | LIFX discovery, direct refresh, brightness, color, power and packet acknowledgements | Simulated LAN socket and browser IPC |
 | WLED address, brightness/color/power and Shelly Gen2 address, relay and power telemetry | LAN provider fixtures and Chromium |

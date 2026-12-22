@@ -2,6 +2,34 @@
   border-color:var(--accent);
   background:color-mix(in srgb,var(--accent) 19%,var(--shade));
 }
+.network-neighbors { gap:7px; }
+.network-map-caption { margin:0; }
+.network-node-host {
+  display:flex; align-items:center; justify-content:center; gap:7px; padding:4px 8px;
+  border:1px solid color-mix(in srgb,var(--accent) 62%,var(--line)); border-radius:5px;
+  background:color-mix(in srgb,var(--accent) 12%,var(--shade)); font-size:11px;
+}
+.network-node-square {
+  display:grid; place-items:center; width:34px; height:34px; flex:none;
+  border:1px solid color-mix(in srgb,var(--accent) 65%,var(--line)); border-radius:4px;
+  color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,var(--ground));
+  font-size:11px; font-weight:700; line-height:1;
+}
+.network-latency-band { position:relative; padding:5px 0 0 8px; border-left:1px solid var(--line); }
+.network-latency-band::before { content:""; position:absolute; left:-1px; top:0; width:9px; border-top:1px solid var(--line); }
+.network-latency-band h4 { margin:0 0 4px; color:var(--muted); font-size:10px; font-weight:600; }
+.network-node-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(62px,1fr)); gap:4px; }
+.network-node:not(.network-node-host) {
+  display:grid; grid-template-rows:34px minmax(12px,auto) 11px; justify-items:center; align-content:start; gap:2px;
+  min-width:0; padding:4px 3px; border:1px solid var(--line); border-radius:4px; background:var(--shade);
+}
+.network-node:not(.network-node-host) .network-node-square { width:30px; height:30px; }
+.network-node-name { display:block; width:100%; overflow:hidden; color:var(--ink); font-size:10px; font-weight:600; text-align:center; text-overflow:ellipsis; white-space:nowrap; }
+.network-node-rtt { color:var(--accent); font-size:9px; font-variant-numeric:tabular-nums; line-height:1; }
+.network-node-pinned .network-node-square { border-style:double; }
+.network-pinned-list { display:grid; gap:4px; }
+.network-pinned-list .local-readout { grid-template-columns:minmax(0,1fr) auto auto; align-items:center; }
+.network-pinned-list .local-readout button { grid-column:auto; justify-self:end; }
 .neighbor-badge {
   display:inline-block;
   margin-inline-start:7px;

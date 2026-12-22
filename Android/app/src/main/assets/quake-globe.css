@@ -1,0 +1,74 @@
+.quake-globe {
+  display: grid;
+  gap: 5px;
+  color: #d9dedf;
+}
+.quake-globe-view {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid #6c5263;
+  border-radius: 3px 14px 3px 3px;
+  overflow: hidden;
+  background: #101218;
+}
+.quake-globe-view::before {
+  position: absolute;
+  inset: 0;
+  content: '';
+  z-index: -1;
+  background: repeating-linear-gradient(0deg, transparent 0 19px, #332935 20px),
+    repeating-linear-gradient(90deg, transparent 0 19px, #332935 20px);
+}
+.quake-globe-canvas {
+  display: block;
+  width: 100%;
+  height: clamp(150px, 59cqw, 310px);
+  outline-offset: -2px;
+  cursor: grab;
+  touch-action: none;
+}
+.quake-globe-canvas:active { cursor: grabbing; }
+.quake-globe-title, .quake-globe-coordinates, .quake-globe-credit {
+  position: absolute;
+  pointer-events: none;
+  font: 9px/1.2 ui-monospace, Consolas, monospace;
+  letter-spacing: .04em;
+  padding: 3px;
+  background: #101218c9;
+}
+.quake-globe-title { top: 5px; left: 5px; color: #ffd16c; }
+.quake-globe-coordinates { bottom: 5px; left: 5px; color: #70e2d8; }
+.quake-globe-credit { bottom: 5px; right: 5px; color: #d0bec4; }
+.quake-globe-controls {
+  display: flex;
+  gap: 4px;
+}
+.quake-globe-controls button {
+  padding: 3px 7px;
+  font-size: 11px;
+}
+.quake-globe-readout {
+  color: var(--muted);
+  font-size: 11px;
+}
+.feed-widget:has(.quake-globe) { container-type: inline-size; }
+.widget-content > .quake-feed { position: relative; }
+.widget-content > .quake-feed:has(.quake-globe) > .feed-data:not([hidden]) {
+  position: absolute;
+  z-index: 3;
+  inset: auto 6px 44px auto;
+  width: min(330px, calc(100% - 12px));
+  max-height: 55%;
+  overflow: auto;
+  border: 1px solid #e5b152;
+  border-radius: 6px;
+  background: #101218ed;
+}
+.quake-feed .feed-data .feed-row { position: relative; padding-right: 34px; }
+.quake-detail-close { position: absolute; top: 4px; right: 4px; padding: 0 6px; }
+.widget-content > .quake-feed:has(.quake-globe) > .feed-data[hidden] {
+  display: none;
+}
+.widget-content > .quake-feed .quake-globe-view {
+  min-height: 0;
+}

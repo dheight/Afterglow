@@ -5,10 +5,20 @@ window.AfterglowExtras = (() => {
     ...window.AfterglowLocalWidgets.registry,
     ...window.AfterglowPublicWidgets.registry,
     ...window.AfterglowLifxRoom.registry,
+    ...window.AfterglowStemMixer.registry,
     ...window.AfterglowMapFeeds.registry,
+    ...window.AfterglowFinance.registry,
+    ...window.AfterglowSteamWidgets.registry,
+    ...window.AfterglowInternetRadio.registry,
+    ...window.AfterglowPoliceScanner.registry,
+    ...window.AfterglowRpgWidget.registry,
+    ...window.AfterglowArcadeWidget.registry,
+    ...window.AfterglowApartmentTopology.registry,
+    'reolink-camera': { title: 'Reolink Camera', icon: '◉', caption: 'View cameras on your local Reolink network', width: 520, height: 420, category: 'Smart home' },
     space: window.AfterglowSpace.definition,
     filebrowser: window.AfterglowFileBrowser.definition,
     airtraffic: window.AfterglowAirTraffic.definition,
+    worldmonitor: window.AfterglowWorldMonitor.definition,
     briefing: { title: 'Briefing', icon: '◈', caption: 'The next task, event, and local conditions', width: 336, height: 245 },
     system: { title: 'System Monitor', icon: '⌁', caption: 'Live CPU, memory, and Windows GPU load', width: 405, height: 240 },
     focus: { title: 'Focus Timer', icon: '◎', caption: '25-minute focus and 5-minute breaks', width: 275, height: 245 },
@@ -21,7 +31,6 @@ window.AfterglowExtras = (() => {
     musicbee: { title: 'MusicBee', icon: '♫', caption: 'Now playing and desktop playback controls', width: 360, height: 220 },
     'volume-mixer': { title: 'Volume Mixer', icon: '◉', caption: 'Windows master and app volume', width: 370, height: 265 },
     youtube: { title: 'YouTube', icon: '▶', caption: 'Save and open YouTube videos', width: 310, height: 185, legacy: true },
-    steam: { title: 'Steam', icon: '◉', caption: 'Steam game news by app ID', width: 345, height: 300 },
     playstation: { title: 'PlayStation', icon: '△', caption: 'Official PlayStation links', width: 290, height: 185, legacy: true },
   };
   const pad = (number) => String(number).padStart(2, '0');
@@ -29,14 +38,23 @@ window.AfterglowExtras = (() => {
   const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
 
   function render(content, widget, context) {
+    if (widget.type === 'stem-mixer') return window.AfterglowStemMixer.render(content, widget, context);
+    if (Object.hasOwn(window.AfterglowInternetRadio.registry, widget.type)) return window.AfterglowInternetRadio.render(content, widget, context);
+    if (Object.hasOwn(window.AfterglowPoliceScanner.registry, widget.type)) return window.AfterglowPoliceScanner.render(content, widget, context);
+    if (Object.hasOwn(window.AfterglowApartmentTopology.registry, widget.type)) return window.AfterglowApartmentTopology.render(content, widget, context);
+    if (Object.hasOwn(window.AfterglowRpgWidget.registry, widget.type)) return window.AfterglowRpgWidget.render(content, widget, context);
+    if (Object.hasOwn(window.AfterglowArcadeWidget.registry, widget.type)) return window.AfterglowArcadeWidget.render(content, widget, context);
     if (widget.type === 'filebrowser') return window.AfterglowFileBrowser.render(content, widget, context);
     if (widget.type === 'airtraffic') return window.AfterglowAirTraffic.render(content, widget, context);
+    if (widget.type === 'worldmonitor') return window.AfterglowWorldMonitor.render(content, widget, context);
     if (widget.type === 'space') return window.AfterglowSpace.render(content, widget, context);
     if (Object.hasOwn(window.AfterglowLifxRoom.registry, widget.type)) {
       window.AfterglowLifxRoom.render(content, widget, context);
       return;
     }
     if (Object.hasOwn(window.AfterglowMapFeeds.registry, widget.type)) return window.AfterglowMapFeeds.render(content, widget, context);
+    if (Object.hasOwn(window.AfterglowFinance.registry, widget.type)) return window.AfterglowFinance.render(content, widget, context);
+    if (Object.hasOwn(window.AfterglowSteamWidgets.registry, widget.type)) return window.AfterglowSteamWidgets.render(content, widget, context);
     if (Object.hasOwn(window.AfterglowPublicWidgets.registry, widget.type)) {
       window.AfterglowPublicWidgets.render(content, widget, context);
       return;
@@ -148,15 +166,13 @@ window.AfterglowExtras = (() => {
         if (checkingCalendar) return;
         checkingCalendar = true;
         try {
-          const connection = await api?.getCalendarStatus?.();
-          if (!connection?.connected) {
-            lastCalendar = -Infinity;
-            show(calendar, 'Connect through Calendar');
-            return;
-          }
           if (performance.now() - lastCalendar < 120000) return;
           lastCalendar = performance.now();
-          const [event] = await api.fetchWidget('calendar');
+          const result = await api.fetchWidget('calendar');
+          const allEvents = Array.isArray(result) ? result : Array.isArray(result?.events) ? result.events : [];
+          const now = Date.now();
+          const event = allEvents.filter((item) => Number.isFinite(Date.parse(item.start)) && Date.parse(item.start) >= now)
+            .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))[0];
           show(calendar, event
             ? (event.allDay ? event.start : dateFormat.format(new Date(event.start))) + ' · ' + event.title
             : 'No upcoming events');
@@ -417,7 +433,23 @@ window.AfterglowExtras = (() => {
       let cursor = new Date(today.getFullYear(), today.getMonth(), 1);
       const month = node('strong');
       const grid = node('div', 'calendar-grid');
-      const events = node('ul');
+      const recentSection = node('section', 'calendar-recent');
+      recentSection.append(node('strong', 'calendar-section-title', 'Recently downloaded'));
+      const mediaGrid = node('div', 'calendar-recent-grid');
+      recentSection.append(mediaGrid);
+      const selectedSection = node('section', 'calendar-selected-events');
+      const selectedHeading = node('strong', 'calendar-section-title');
+      const selectedList = node('div', 'calendar-selected-list');
+      selectedSection.append(selectedHeading, selectedList);
+      let visibleEvents = [];
+      let calendarRequest = 0;
+      const dateKey = (year, monthIndex, day) => `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      let selectedDay = dateKey(today.getFullYear(), today.getMonth(), today.getDate());
+      const dayForEvent = (event) => {
+        if (event.allDay) return String(event.start).slice(0, 10);
+        const date = new Date(event.start);
+        return Number.isFinite(date.getTime()) ? dateKey(date.getFullYear(), date.getMonth(), date.getDate()) : '';
+      };
       const draw = () => {
         month.textContent = monthFormat.format(cursor);
         const days = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
@@ -426,36 +458,96 @@ window.AfterglowExtras = (() => {
         const dates = Array.from({ length: days }, (_, index) => {
           const day = index + 1;
           const current = day === today.getDate() && cursor.getMonth() === today.getMonth() && cursor.getFullYear() === today.getFullYear();
-          return node('span', current ? 'today' : '', day);
+          const key = dateKey(cursor.getFullYear(), cursor.getMonth(), day);
+          const dayEvents = visibleEvents.filter((event) => dayForEvent(event) === key);
+          const cell = node('button', ['calendar-day-cell', current ? 'today' : '', dayEvents.length ? 'has-event' : '', key === selectedDay ? 'selected' : ''].filter(Boolean).join(' '));
+          cell.type = 'button';
+          cell.setAttribute('aria-pressed', String(key === selectedDay));
+          cell.append(node('span', 'calendar-day-number', day));
+          if (dayEvents.length) {
+            cell.setAttribute('aria-label', `${key}: ${dayEvents.map((event) => `${event.sourceLabel || 'Event'}: ${event.title}${event.subtitle ? `, ${event.subtitle}` : ''}`).join('; ')}`);
+            const cards = node('div', 'calendar-day-events');
+            for (const event of dayEvents.slice(0, 2)) {
+              const chip = node('span', 'calendar-day-event', event.title);
+              chip.title = [event.sourceLabel, event.subtitle].filter(Boolean).join(' · ');
+              cards.append(chip);
+            }
+            if (dayEvents.length > 2) cards.append(node('span', 'calendar-day-more', `+${dayEvents.length - 2} more`));
+            cell.append(cards);
+          }
+          cell.addEventListener('click', () => {
+            selectedDay = key;
+            draw();
+          });
+          return cell;
         });
         grid.replaceChildren(...labels, ...blanks, ...dates);
+        selectedHeading.textContent = 'Events · ' + dateFormat.format(new Date(selectedDay + 'T00:00:00'));
+        const selected = visibleEvents.filter((event) => dayForEvent(event) === selectedDay);
+        selectedList.replaceChildren();
+        for (const event of selected.slice(0, 8)) {
+          const item = node('div', 'calendar-selected-event');
+          item.append(node('strong', '', event.title));
+          item.append(node('span', 'calendar-selected-meta', [event.sourceLabel, event.subtitle].filter(Boolean).join(' · ')));
+          if (!event.allDay && Number.isFinite(Date.parse(event.start))) {
+            item.append(node('time', 'calendar-selected-meta', dateFormat.format(new Date(event.start))));
+          }
+          selectedList.append(item);
+        }
+        if (!selected.length) selectedList.append(node('span', 'widget-caption', 'No events for this day.'));
       };
       const move = (delta) => {
         cursor = new Date(cursor.getFullYear(), cursor.getMonth() + delta, 1);
+        selectedDay = dateKey(cursor.getFullYear(), cursor.getMonth(), 1);
         draw();
+        void sync();
       };
       const header = row(act('‹', () => move(-1)), month, act('›', () => move(1)));
       header.classList.add('calendar-header');
       const refresh = act('Refresh events', () => sync());
       const setup = act('Connection settings', () => context.openConnections?.('calendar'));
       async function sync() {
-        if (!api?.getCalendarStatus) return;
+        if (!api?.fetchWidget) return;
+        const requestId = ++calendarRequest;
         try {
-          const connection = await api.getCalendarStatus();
-          refresh.hidden = !connection.connected;
-          events.replaceChildren();
-          if (!connection.connected) {
-            status.textContent = 'Connect Google Calendar in Settings to sync events.';
-            return;
+          let connection = null;
+          try { connection = await api?.getCalendarStatus?.(); } catch {}
+          const start = dateKey(cursor.getFullYear(), cursor.getMonth(), 1);
+          const nextMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+          const end = dateKey(nextMonth.getFullYear(), nextMonth.getMonth(), 1);
+          const result = await api.fetchWidget('calendar', { range: { start, end } });
+          if (requestId !== calendarRequest || !root.isConnected) return;
+          const upcoming = Array.isArray(result) ? result : Array.isArray(result?.events) ? result.events : [];
+          visibleEvents = upcoming;
+          draw();
+          mediaGrid.replaceChildren();
+          for (const item of (Array.isArray(result?.recentMedia) ? result.recentMedia : []).slice(0, 12)) {
+            const card = node('article', 'calendar-recent-card');
+            const cover = item.artwork ? node('img', 'calendar-recent-artwork') : node('div', 'calendar-recent-artwork calendar-recent-artwork-fallback',
+              item.source === 'sonarr' ? '◫' : item.source === 'lidarr' ? '♫' : '▣');
+            if (item.artwork) {
+              cover.src = item.artwork;
+              cover.alt = '';
+              cover.loading = 'lazy';
+              cover.decoding = 'async';
+            }
+            const title = node('strong', 'calendar-recent-title', item.title);
+            card.append(cover, title);
+            mediaGrid.append(card);
           }
-          const upcoming = await api.fetchWidget('calendar');
-          for (const event of upcoming) {
-            const date = event.allDay ? event.start : dateFormat.format(new Date(event.start));
-            events.append(node('li', '', date + ' — ' + event.title));
-          }
-          status.textContent = (upcoming.length ? 'Upcoming events' : 'No upcoming events') + (connection.persistent ? '' : ' · this session only');
+          if (!mediaGrid.children.length) mediaGrid.append(node('span', 'widget-caption', 'No completed downloads yet.'));
+          const sources = result?.sources || {};
+          const configured = Object.entries(sources).filter(([, state]) => state === 'ready').map(([source]) => source);
+          const unavailable = Object.values(sources).some((state) => state === 'unavailable');
+          const googleNote = connection?.connected ? (connection.persistent ? 'Google connected' : 'Google · this session only') : 'Google not connected';
+          const localNote = configured.filter((source) => source !== 'google').length
+            ? ' · downloader calendars active' : '';
+          const errorNote = unavailable ? ' · some sources unavailable' : '';
+          status.textContent = upcoming.length
+            ? `${upcoming.length} events · ${googleNote}${localNote}${errorNote}`
+            : `No events this month · ${googleNote}${localNote}${errorNote}`;
         } catch {
-          status.textContent = 'Calendar could not sync. Try refreshing or reconnecting.';
+          if (requestId === calendarRequest) status.textContent = 'Calendar could not sync. Try refreshing or reconnecting.';
         }
       }
       const onConnection = (event) => {
@@ -463,8 +555,7 @@ window.AfterglowExtras = (() => {
         else if (event.detail === 'calendar') void sync();
       };
       window.addEventListener('afterglow-connection', onConnection);
-      refresh.hidden = true;
-      root.append(header, grid, row(refresh, setup), status, events);
+      root.append(header, grid, row(refresh, setup), selectedSection, status, recentSection);
       draw();
       void sync();
       return;
@@ -508,7 +599,8 @@ window.AfterglowExtras = (() => {
       let busy = false;
       const refresh = button('Refresh');
       function draw(channels) {
-        mixer.replaceChildren(...channels.map(channel => {
+        const orderedChannels = [...channels.filter(channel => channel.id !== 'master'), ...channels.filter(channel => channel.id === 'master')];
+        mixer.replaceChildren(...orderedChannels.map(channel => {
           const box = node('label', 'mixer-channel');
           const dial = node('div', 'mixer-dial');
           const input = node('input');
@@ -516,6 +608,8 @@ window.AfterglowExtras = (() => {
           input.min = 0;
           input.max = 100;
           input.value = channel.volume;
+          input.disabled = channel.available === false;
+          input.dataset.available = String(channel.available !== false);
           input.setAttribute('aria-label', channel.name + ' volume');
           const value = node('output', 'mixer-value');
           const paint = () => {
@@ -552,7 +646,7 @@ window.AfterglowExtras = (() => {
           };
           let drag;
           dial.addEventListener('pointerdown', event => {
-            if (event.button !== 0 || busy) return;
+            if (event.button !== 0 || busy || channel.available === false) return;
             event.preventDefault();
             input.focus();
             drag = { id: event.pointerId, y: event.clientY, volume: Number(input.value) };
@@ -583,7 +677,9 @@ window.AfterglowExtras = (() => {
           input.addEventListener('change', () => queueVolume(Number(input.value), true));
           dial.append(input);
           const name = node('span', 'mixer-name', channel.name);
-          name.title = channel.name;
+          name.title = channel.available === false
+            ? 'Windows has not created an audio session for ChatGPT yet. It will become adjustable when ChatGPT plays audio.'
+            : channel.name;
           box.append(dial, name, value);
           paint();
           return box;
@@ -608,12 +704,30 @@ window.AfterglowExtras = (() => {
           if (update) draw(currentChannels);
         } finally {
           refresh.disabled = false;
-          for (const input of mixer.querySelectorAll('input')) input.disabled = false;
+          for (const input of mixer.querySelectorAll('input')) input.disabled = input.dataset.available === 'false';
           busy = false;
         }
       }
       let currentChannels = [];
+      let checkingChatGpt = false;
       refresh.addEventListener('click', () => void load());
+      const sessionWatch = setInterval(async () => {
+        if (!root.isConnected) { clearInterval(sessionWatch); return; }
+        if (document.visibilityState === 'hidden' || !root.getClientRects().length || busy || checkingChatGpt ||
+            !currentChannels.some(channel => channel.id === 'chatgpt-pending')) return;
+        checkingChatGpt = true;
+        try {
+          const channels = await api.volumeMixer();
+          const appeared = channels.some(channel => channel.id !== 'chatgpt-pending' && /chatgpt/i.test(channel.name));
+          if (appeared) {
+            currentChannels = channels;
+            const focused = mixer.contains(root.ownerDocument.activeElement) ? mixer.querySelector('input:focus')?.getAttribute('aria-label') : null;
+            draw(channels);
+            if (focused) [...mixer.querySelectorAll('input')].find(input => input.getAttribute('aria-label') === focused)?.focus();
+          }
+        } catch { /* keep the pending entry until Windows exposes the real session */ }
+        finally { checkingChatGpt = false; }
+      }, 5000);
       root.append(row(refresh), mixer, status);
       void load();
       return;
@@ -668,22 +782,69 @@ window.AfterglowExtras = (() => {
       panel.append(cover, details);
       root.append(panel, status);
       let reading = false;
+      let currentTrack = null;
+      let currentWindowTrack = '';
+      let currentLookupKey = '';
+      let jellyfinFallback = null;
+      let lastJellyfinLookup = 0;
+      const normalized = (value) => String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const paintTrack = () => {
+        const track = currentTrack;
+        const fallback = jellyfinFallback || {};
+        const fullTitle = track?.title || currentWindowTrack || (track?.connected ? 'MusicBee is open' : 'Open MusicBee');
+        const shownArtist = track?.artist || fallback.artist || '';
+        const artistTrack = String(fullTitle).match(/^(.{1,180}?)\s+[–—-]\s+(.{1,180})$/u);
+        title.textContent = artistTrack && shownArtist && normalized(artistTrack[1]) === normalized(shownArtist)
+          ? artistTrack[2].trim() : fullTitle;
+        artist.textContent = shownArtist || (track?.connected ? 'Enable MusicBee’s Windows media integration for track details.' : '');
+        album.textContent = track?.album || fallback.album || '';
+        artist.hidden = !artist.textContent;
+        album.hidden = !album.textContent;
+        const coverSource = track?.artwork || fallback.artwork;
+        cover.classList.toggle('has-artwork', Boolean(coverSource));
+        artwork.hidden = !coverSource;
+        if (coverSource && artwork.getAttribute('src') !== coverSource) artwork.src = coverSource;
+        else if (!coverSource) artwork.removeAttribute('src');
+        controls[1].textContent = track?.playing ? '⏸' : '▶';
+      };
+      const lookupJellyfinTrack = (track, windowTrack) => {
+        if (!api?.fetchWidget) return;
+        const titleValue = track?.title || windowTrack;
+        if (!titleValue || (track?.artist && track?.album && track?.artwork)) return;
+        const key = [titleValue, track?.artist, track?.album].map(normalized).join('|');
+        if (key !== currentLookupKey) {
+          currentLookupKey = key;
+          jellyfinFallback = null;
+          lastJellyfinLookup = 0;
+        }
+        if (Date.now() - lastJellyfinLookup < 10 * 60 * 1000) return;
+        lastJellyfinLookup = Date.now();
+        void api.fetchWidget('jellyfinMusicTrack', {
+          title: titleValue,
+          artist: track?.artist || '',
+          album: track?.album || '',
+        }).then((result) => {
+          if (currentLookupKey !== key || !result || result.localServiceError) return;
+          jellyfinFallback = result;
+          paintTrack();
+        }).catch(() => {});
+      };
       async function refreshTrack() {
         if (reading || !api?.musicBeeNowPlaying || !context.isWidgetViewed?.(root)) return;
         reading = true;
         try {
           const track = await api.musicBeeNowPlaying();
           const windowTrack = track?.windowTitle?.match(/^(.+?)\s+[-–—]\s+MusicBee$/i)?.[1];
-          title.textContent = track?.title || windowTrack || (track?.connected ? 'MusicBee is open' : 'Open MusicBee');
-          artist.textContent = track?.artist || (track?.connected ? 'Enable MusicBee’s Windows media integration for track details.' : '');
-          album.textContent = track?.album || '';
-          artist.hidden = !artist.textContent;
-          album.hidden = !album.textContent;
-          cover.classList.toggle('has-artwork', Boolean(track?.artwork));
-          artwork.hidden = !track?.artwork;
-          if (track?.artwork && artwork.getAttribute('src') !== track.artwork) artwork.src = track.artwork;
-          else if (!track?.artwork) artwork.removeAttribute('src');
-          controls[1].textContent = track?.playing ? '⏸' : '▶';
+          currentTrack = track;
+          currentWindowTrack = windowTrack || '';
+          const key = [track?.title || windowTrack, track?.artist, track?.album].map(normalized).join('|');
+          if (key !== currentLookupKey) {
+            currentLookupKey = key;
+            jellyfinFallback = null;
+            lastJellyfinLookup = 0;
+          }
+          paintTrack();
+          lookupJellyfinTrack(track, windowTrack);
         } catch {
           title.textContent = 'Now playing unavailable';
         } finally {
@@ -742,39 +903,6 @@ window.AfterglowExtras = (() => {
         draw();
       }), status, details);
       draw();
-      return;
-    }
-
-    if (widget.type === 'steam') {
-      const output = node('ul');
-      const store = node('div');
-      async function load(value) {
-        if (!/^\d{1,10}$/.test(value) || Number(value) < 1 || Number(value) > 4294967295) {
-          status.textContent = 'Enter a Steam store app ID.';
-          return;
-        }
-        state.appId = value;
-        save();
-        status.textContent = 'Loading Steam news…';
-        output.replaceChildren();
-        store.replaceChildren(anchor('Open Steam store page', 'https://store.steampowered.com/app/' + value + '/'));
-        try {
-          const stories = await api.fetchWidget('steamNews', { appId: Number(value) });
-          if (state.appId !== value) return;
-          for (const story of stories) {
-            const entry = node('li');
-            entry.append(anchor(story.title, story.url));
-            output.append(entry);
-          }
-          status.textContent = stories.length ? '' : 'No recent news.';
-        } catch {
-          if (state.appId === value) status.textContent = 'Steam news is unavailable. Try again.';
-        }
-      }
-      const input = field('Steam app ID', state.appId || '730');
-      input.inputMode = 'numeric';
-      root.append(form(input, 'Load', load), store, status, output);
-      if (state.appId) void load(state.appId);
       return;
     }
 

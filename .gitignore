@@ -1,0 +1,5 @@
+/.venv-live-stems/
+/dist/
+/node_modules/
+/.android-ci-publish/
+/.codex-attachments/

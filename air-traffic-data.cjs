@@ -15,7 +15,7 @@ function mapAircraft(records) {
       .sort((a, b) => (a.dst ?? Infinity) - (b.dst ?? Infinity)).slice(0, 200).map((item) => ({
         id: item.hex, flight: text(item.flight), registration: text(item.r), type: text(item.t), lat: item.lat, lon: item.lon,
         altitude: item.alt_baro === 'ground' ? 0 : number(item.alt_baro), speed: number(item.gs),
-        track: number(item.track), distance: number(item.dst),
+        track: number(item.track), distance: number(item.dst), positionAge: number(item.seen_pos),
       }))
 }
 

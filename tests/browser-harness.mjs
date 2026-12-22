@@ -15,7 +15,7 @@ const types = {
   '.svg': 'image/svg+xml',
 };
 
-export async function withBrowser(root, mock, test) {
+export async function withBrowser(root, mock, test, { browserArgs = [], disableGpu = true } = {}) {
   root = resolve(root);
   const server = createServer(async (request, response) => {
     try {
@@ -35,7 +35,9 @@ export async function withBrowser(root, mock, test) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const browser = spawn(process.env.CHROMIUM_PATH || 'chromium', [
-    '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu',
+    '--headless', '--no-sandbox', '--disable-dev-shm-usage',
+    ...(disableGpu ? ['--disable-gpu'] : []),
+    ...browserArgs,
     '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   let launchError;
@@ -47,7 +49,7 @@ export async function withBrowser(root, mock, test) {
     let port;
     for (let attempt = 0; attempt < 100 && !port; attempt++) {
       if (launchError) throw launchError;
-      if (browser.exitCode !== null || browser.signalCode !== null) {
+      if ((browser.exitCode !== null && browser.exitCode !== 0) || browser.signalCode !== null) {
         throw new Error('Chromium exited before opening its debugging port\n' + stderr);
       }
       try {
@@ -57,7 +59,7 @@ export async function withBrowser(root, mock, test) {
         await delay(50);
       }
     }
-    if (!port) throw new Error('Chromium debugging port was unavailable');
+    if (!port) throw new Error('Chromium debugging port was unavailable\n' + stderr);
     const targets = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
     const page = targets.find(target => target.type === 'page');
     socket = new WebSocket(page.webSocketDebuggerUrl);
@@ -148,6 +150,12 @@ export async function withBrowser(root, mock, test) {
     }
     await test({ command, evaluate, waitFor, mouse, center, click, drag, errors });
   } finally {
+    // Edge can hand startup off to a browser process while the launcher exits successfully.
+    if (browser.exitCode === 0 && socket?.readyState === WebSocket.OPEN) {
+      const closed = once(socket, 'close');
+      socket.send(JSON.stringify({ id: 0, method: 'Browser.close' }));
+      await Promise.race([closed, delay(1200)]);
+    }
     socket?.close();
     if (browser.pid && browser.exitCode === null && browser.signalCode === null) {
       const stopped = once(browser, 'exit');

@@ -9,11 +9,16 @@ window.stopRoomScreenCapture = () => {
 window.addEventListener('pagehide', window.stopRoomScreenCapture);
 window.addEventListener('beforeunload', window.stopRoomScreenCapture);
 
-window.startRoomScreenCapture = async (frameDriven = false) => {
+window.startRoomScreenCapture = async (captureMethod = 'stream') => {
   window.stopRoomScreenCapture();
   const generation = captureGeneration;
+  // Retain support for older callers that passed a boolean.
+  if (typeof captureMethod === 'boolean') captureMethod = captureMethod ? 'frame' : 'stream';
+  const frameDriven = captureMethod === 'frame' || captureMethod === 'frame60';
+  const targetFps = captureMethod === 'frame60' || captureMethod === 'stream60' ? 60 : 30;
+  const targetInterval = 1000 / targetFps;
   const stream = await navigator.mediaDevices.getDisplayMedia({ audio: false,
-    video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 30, max: 30 } } });
+    video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: targetFps, max: targetFps } } });
   if (generation !== captureGeneration) {
     stream.getTracks().forEach(track => track.stop());
     return;
@@ -72,7 +77,7 @@ window.startRoomScreenCapture = async (frameDriven = false) => {
     if (stopped) return;
     lastVideoFrame = performance.now();
     frameCallback = video.requestVideoFrameCallback(onVideoFrame);
-    if (lastVideoFrame - lastPublished >= 30) {
+    if (lastVideoFrame - lastPublished >= targetInterval) {
       lastPublished = lastVideoFrame;
       void publish('frame');
     }
@@ -82,6 +87,6 @@ window.startRoomScreenCapture = async (frameDriven = false) => {
   if (useVideoFrames) frameCallback = video.requestVideoFrameCallback(onVideoFrame);
   timer = setInterval(() => {
     if (!useVideoFrames || performance.now() - lastVideoFrame >= 200) void publish('polling');
-  }, 1000 / 30);
+  }, targetInterval);
   stream.getVideoTracks()[0].addEventListener('ended', stop, { once: true });
 };

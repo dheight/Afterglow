@@ -104,7 +104,7 @@ function createCalendar({ safeStorage, storagePath, fetch, openBrowser }) {
   let persisted = false
   let connectOperation
   let refreshOperation
-  let eventCache
+  const eventCache = new Map()
 
   async function canPersist() {
     try {
@@ -118,11 +118,17 @@ function createCalendar({ safeStorage, storagePath, fetch, openBrowser }) {
   async function load() {
     try {
       if (!await canPersist()) return
-      const stored = JSON.parse(await safeStorage.decryptStringAsync(readFileSync(storagePath)))
+      const decrypted = await safeStorage.decryptStringAsync(readFileSync(storagePath))
+      const plaintext = typeof decrypted === 'string' ? decrypted
+        : decrypted && typeof decrypted.result === 'string' ? decrypted.result
+          : undefined
+      if (typeof plaintext !== 'string') return
+      const stored = JSON.parse(plaintext)
       const credentials = validatedCredentials(stored)
       if (typeof stored.refreshToken !== 'string' || !stored.refreshToken) return
       session = { ...credentials, refreshToken: stored.refreshToken }
       persisted = true
+      if (typeof decrypted === 'object' && decrypted?.shouldReEncrypt === true) await storeSession()
     } catch (error) {
       if (error.code !== 'ENOENT') console.warn('Afterglow could not load encrypted Google Calendar settings.')
     }
@@ -149,7 +155,7 @@ function createCalendar({ safeStorage, storagePath, fetch, openBrowser }) {
     connectOperation?.abort()
     rmSync(storagePath, { force: true })
     session = undefined
-    eventCache = undefined
+    eventCache.clear()
     refreshOperation = undefined
     persisted = false
     return status()
@@ -267,23 +273,46 @@ function createCalendar({ safeStorage, storagePath, fetch, openBrowser }) {
     }))
   }
 
-  function events() {
+  function events(range) {
     if (!session) return []
-    if (eventCache && eventCache.expires > Date.now()) return eventCache.promise
+    const validDate = (value) => {
+      if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+      const parsed = new Date(value + 'T00:00:00.000Z')
+      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+    }
+    let start
+    let end
+    if (range === undefined) {
+      const now = new Date()
+      start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      end = new Date(start)
+      end.setDate(end.getDate() + 14)
+    } else {
+      if (!validDate(range?.start) || !validDate(range?.end)) throw new Error('Choose a valid calendar month range.')
+      start = new Date(...range.start.split('-').map((value, index) => Number(value) - (index === 1 ? 1 : 0)))
+      end = new Date(...range.end.split('-').map((value, index) => Number(value) - (index === 1 ? 1 : 0)))
+      const span = (Date.parse(range.end + 'T00:00:00Z') - Date.parse(range.start + 'T00:00:00Z')) / 86400000
+      if (span <= 0 || span > 120) throw new Error('Choose a calendar range up to 120 days.')
+    }
+    const cacheKey = `${start.toISOString().slice(0, 10)}:${end.toISOString().slice(0, 10)}`
+    const cached = eventCache.get(cacheKey)
+    if (cached?.expires > Date.now()) return cached.promise
+    if (cached) eventCache.delete(cacheKey)
     const now = Date.now()
     const query = new URLSearchParams({
-      timeMin: new Date(now).toISOString(),
-      timeMax: new Date(now + 14 * 24 * 60 * 60 * 1000).toISOString(),
-      maxResults: '100',
+      timeMin: start.toISOString(),
+      timeMax: end.toISOString(),
+      maxResults: '250',
       singleEvents: 'true',
       orderBy: 'startTime',
       fields: 'items(id,summary,start,end)',
     })
     const promise = loadEvents(session, query).catch((error) => {
-      if (eventCache?.promise === promise) eventCache = undefined
+      if (eventCache.get(cacheKey)?.promise === promise) eventCache.delete(cacheKey)
       throw error
     })
-    eventCache = { expires: now + 60000, promise }
+    if (eventCache.size >= 12) eventCache.delete(eventCache.keys().next().value)
+    eventCache.set(cacheKey, { expires: now + 60000, promise })
     return promise
   }
 

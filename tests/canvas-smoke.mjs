@@ -6,7 +6,9 @@ import { withBrowser } from './browser-harness.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixture = `globalThis.qaStoppedRooms = [];
 globalThis.qaRoomSession = null;
+globalThis.qaPopups = [];
 globalThis.overlayAPI = {
+  prepareWidgetPopout: async () => 'qa-widget-popout',
   getLifxRoomDisplays: async () => [{ id: 'qa-display', name: 'QA display', width: 1440, height: 900 }],
   getLifxRoomStatus: async () => qaRoomSession ?? {},
   startLifxRoom: async ({ roomId, mode }) => { qaRoomSession = { roomId, mode, updating: 1 }; },
@@ -16,6 +18,12 @@ globalThis.overlayAPI = {
   },
   getHotkey: async () => 'Shift+Tab',
   fetchWidget: async () => ({ current: { temperature_2m: 64, weather_code: 0 } }),
+};
+window.open = () => {
+  const popupDocument = document.implementation.createHTMLDocument('Widget popout');
+  const popup = { document: popupDocument, closed: false, addEventListener() {}, close() { this.closed = true; } };
+  qaPopups.push(popup);
+  return popup;
 };`;
 const clock = '[data-widget-type="clock"]';
 const content = clock + ' .widget-content';
@@ -45,6 +53,7 @@ const near = (measured, expected, message) => assert.ok(
 
 await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, click, drag, center, errors }) => {
   const box = () => evaluate(rect(clock));
+  const resetZoom = () => evaluate(`document.querySelector('#canvas-reset').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true,cancelable:true,button:2}))`);
   await waitFor(`document.querySelector('${clock}') && !document.querySelector('${clock}').classList.contains('entering')`);
   await delay(400);
   const bar = await evaluate(rect('.overlay-bar'));
@@ -53,16 +62,42 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
     const {left, top, width, height} = document.querySelector('${clock}').style;
     return {left, top, width, height};
   })()`);
+  const stored = () => evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1'))`);
   const initialWorld = await worldGeometry();
+  const initialZoomView = await evaluate(cameraView);
+  await click('#canvas-reset');
+  assert.equal(await evaluate(`document.querySelector('#canvas-zoom-popover').hidden`), false,
+    'Clicking the zoom percent opens its editor');
+  assert.equal(await evaluate(`document.querySelector('#canvas-reset').getAttribute('aria-expanded')`), 'true');
+  const centerWorldBeforeZoom = await evaluate(`(() => {
+    const workspace = document.querySelector('#workspace').getBoundingClientRect();
+    const view = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#canvas-scene')).transform);
+    return { x:(workspace.width/2-view.m41)/view.a, y:(workspace.height/2-view.m42)/view.a };
+  })()`);
+  await evaluate(`(() => { const input=document.querySelector('#canvas-zoom-number'); input.value='150'; input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  assert.ok(Math.abs((await evaluate(cameraView)).scale - 1.5) < .001, 'Numeric zoom sets the requested scale');
+  const centerWorldAfterZoom = await evaluate(`(() => {
+    const workspace = document.querySelector('#workspace').getBoundingClientRect();
+    const view = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#canvas-scene')).transform);
+    return { x:(workspace.width/2-view.m41)/view.a, y:(workspace.height/2-view.m42)/view.a };
+  })()`);
+  near(centerWorldAfterZoom.x, centerWorldBeforeZoom.x, 'Zoom editor anchors world center x');
+  near(centerWorldAfterZoom.y, centerWorldBeforeZoom.y, 'Zoom editor anchors world center y');
+  await evaluate(`(() => { const slider=document.querySelector('#canvas-zoom-slider'); slider.value='600'; slider.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  const sliderZoomScale = .015625 * Math.pow(64 / .015625, .6);
+  assert.ok(Math.abs((await evaluate(cameraView)).scale - sliderZoomScale) < .002, 'Zoom slider changes canvas scale');
+  await resetZoom();
+  assert.ok(Math.abs((await evaluate(cameraView)).scale - 1) < .001, 'Right-click resets canvas zoom to exactly 100%');
+  assert.ok(initialZoomView.scale > 0, 'Initial canvas view is valid');
   const [x, y] = await center(clock);
-  const sendMouse = (type, x, y, button, buttons) => command('Input.dispatchMouseEvent', {
-    type, x, y, button, buttons, clickCount: type === 'mouseMoved' ? 0 : 1,
+  const sendMouse = (type, x, y, button, buttons, modifiers = 0) => command('Input.dispatchMouseEvent', {
+    type, x, y, button, buttons, modifiers, clickCount: type === 'mouseMoved' ? 0 : 1,
   });
   const backquote = type => command('Input.dispatchKeyEvent', {
     type, key: '`', code: 'Backquote', windowsVirtualKeyCode: 192,
   });
-  const wheelAt = (x, y, deltaY) => command('Input.dispatchMouseEvent', {
-    type: 'mouseWheel', x, y, deltaX: 0, deltaY, modifiers: 0,
+  const wheelAt = (x, y, deltaY, modifiers = 0) => command('Input.dispatchMouseEvent', {
+    type: 'mouseWheel', x, y, deltaX: 0, deltaY, modifiers,
   });
   const key = (type, code) => command('Input.dispatchKeyEvent', {
     type, key: 'Alt', code, location: code === 'AltLeft' ? 1 : 2,
@@ -126,7 +161,7 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   view = await box();
   await mouse('mouseMoved', view.x + 20, view.y + 20 * scale);
   await waitFor(`getComputedStyle(document.querySelector('${title}')).display !== 'none'`, 6200);
-  await click('#canvas-reset');
+  await resetZoom();
   await waitFor(`Math.abs(${rect(clock)}.width - ${initial.width}) < 1`);
   assert.deepEqual(await worldGeometry(), dragged);
   assert.deepEqual(await evaluate(rect('.overlay-bar')), bar);
@@ -195,7 +230,7 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   await sendMouse('mousePressed', blankCanvasPoint[0], blankCanvasPoint[1], 'middle', 4);
   await sendMouse('mouseMoved', blankCanvasPoint[0] - 55, blankCanvasPoint[1] - 25, 'none', 4);
   await sendMouse('mouseReleased', blankCanvasPoint[0] - 55, blankCanvasPoint[1] - 25, 'middle', 0);
-  await click('#canvas-reset');
+  await resetZoom();
   assert.deepEqual(await evaluate(cameraView), focusedMainView, 'Titlebar percentage recenters widget focus');
   assert.deepEqual(await worldGeometry(), geometryBeforeLayoutFit);
   assert.equal(await evaluate(`document.querySelector('${content}').style.getPropertyValue('--widget-zoom')`), '1.5');
@@ -214,7 +249,7 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   await sendMouse('mousePressed', blankCanvasPoint[0], blankCanvasPoint[1], 'middle', 4);
   await sendMouse('mouseMoved', blankCanvasPoint[0] + 47, blankCanvasPoint[1] - 31, 'none', 4);
   await sendMouse('mouseReleased', blankCanvasPoint[0] + 47, blankCanvasPoint[1] - 31, 'middle', 0);
-  await click('#canvas-reset');
+  await resetZoom();
   assert.deepEqual(await evaluate(cameraView), layoutFitView, 'Titlebar percentage recenters layout focus');
   await ctrlClick(...blankCanvasPoint, 'right', 2);
   await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'overview'`);
@@ -226,11 +261,77 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   await sendMouse('mousePressed', blankCanvasPoint[0], blankCanvasPoint[1], 'middle', 4);
   await sendMouse('mouseMoved', blankCanvasPoint[0] - 38, blankCanvasPoint[1] + 41, 'none', 4);
   await sendMouse('mouseReleased', blankCanvasPoint[0] - 38, blankCanvasPoint[1] + 41, 'middle', 0);
-  await click('#canvas-reset');
+  await resetZoom();
   assert.deepEqual(await evaluate(cameraView), overviewView, 'Titlebar percentage recenters the all-layout overview');
   await click('#canvas-fit-all');
   await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'overview'`);
   assert.deepEqual(await evaluate(cameraView), overviewView, 'Fit All retains its all-layout overview framing');
+  const overviewCards = await evaluate(`(() => {
+    const state = JSON.parse(localStorage.getItem('glass-overlay.v1'));
+    const expected = state.layouts.flatMap(entry => entry.widgets.map(widget => [widget.id, entry.id]));
+    const actual = [...document.querySelectorAll('#canvas-scene > .widget')]
+      .filter(card => !card.hidden && !card.inert).map(card => [card.dataset.widgetId, card.dataset.layoutId]);
+    return { expected, actual };
+  })()`);
+  assert.deepEqual(overviewCards.actual.sort(), overviewCards.expected.sort(),
+    'Overview displays full widget cards from every layout with correct ownership');
+  const movable = '[data-widget-type="clock"]';
+  const movableBefore = await evaluate(`parseFloat(document.querySelector('${movable}').style.left)`);
+  const [moveX, moveY] = await center(movable + ' .clock-content');
+  const viewBeforeMiddleDrag = await evaluate(cameraView);
+  await sendMouse('mousePressed', moveX, moveY, 'middle', 4, 2);
+  await sendMouse('mouseMoved', moveX + 52, moveY + 36, 'middle', 4, 2);
+  await sendMouse('mouseReleased', moveX + 52, moveY + 36, 'middle', 0, 2);
+  await waitFor(`parseFloat(document.querySelector('${movable}').style.left) !== ${movableBefore}`);
+  assert.deepEqual(await evaluate(cameraView), viewBeforeMiddleDrag, 'Ctrl+middle widget drag moves the card without panning the camera');
+  await ctrlClick(...blankCanvasPoint, 'right', 2);
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'layout'`);
+  const blankFit = await evaluate(cameraView);
+  await sendMouse('mousePressed', blankCanvasPoint[0], blankCanvasPoint[1], 'middle', 4);
+  await sendMouse('mouseMoved', blankCanvasPoint[0] - 34, blankCanvasPoint[1] + 22, 'middle', 4);
+  await sendMouse('mouseReleased', blankCanvasPoint[0] - 34, blankCanvasPoint[1] + 22, 'middle', 0);
+  assert.notDeepEqual(await evaluate(cameraView), blankFit, 'Middle drag pans the active layout view');
+  await sendMouse('mousePressed', blankCanvasPoint[0], blankCanvasPoint[1], 'middle', 4, 2);
+  await sendMouse('mouseReleased', blankCanvasPoint[0], blankCanvasPoint[1], 'middle', 0, 2);
+  assert.deepEqual(await evaluate(cameraView), blankFit, 'Ctrl+middle on blank canvas resets the active layout view');
+  await evaluate(`(() => {
+    const tab = document.querySelector('#layout-tabs button:first-of-type');
+    tab.dispatchEvent(new PointerEvent('pointerdown', { bubbles:true, button:2 }));
+  })()`);
+  await delay(1050);
+  const heldView = await evaluate(cameraView);
+  await evaluate(`(() => {
+    const tab = document.querySelector('#layout-tabs button:first-of-type');
+    tab.dispatchEvent(new PointerEvent('pointerup', { bubbles:true, button:2 }));
+    tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, button:2 }));
+  })()`);
+  assert.equal((await stored()).layouts[0].view.relative, true, 'One-second right hold saves a layout-relative camera view');
+  assert.equal((await stored()).layouts[0].view.mode, 'layout', 'Saved views are marked as layout-specific');
+  const savedLayoutView = (await stored()).layouts[0].view;
+  await click('#canvas-fit-all');
+  const overviewHoldCamera = await evaluate(cameraView);
+  await evaluate(`(() => document.querySelector('#layout-tabs button:first-of-type')
+    .dispatchEvent(new PointerEvent('pointerdown', { bubbles:true, button:2 })))()`);
+  await delay(1050);
+  await evaluate(`(() => document.querySelector('#layout-tabs button:first-of-type')
+    .dispatchEvent(new PointerEvent('pointerup', { bubbles:true, button:2 })))()`);
+  const overviewSavedView = (await stored()).layouts[0].view;
+  assert.equal(overviewSavedView.mode, 'layout', 'Overview hold saves a layout-specific view');
+  assert.ok(overviewSavedView.scale <= 1, 'Overview hold stores a fitted layout view capped at 100%');
+  assert.notDeepEqual(overviewSavedView, { ...overviewHoldCamera, relative: true, mode: 'layout' },
+    'Overview hold must not persist the overview camera as the layout view');
+  assert.deepEqual(await evaluate(cameraView), overviewHoldCamera,
+    'Saving a fitted layout view from overview does not change the active overview camera');
+  assert.ok(savedLayoutView.scale <= 1, 'The original saved layout view remains layout-sized');
+  await click('#layout-tabs button:last-of-type');
+  await click('#layout-tabs button:first-of-type');
+  assert.deepEqual(await evaluate(cameraView), heldView, 'Selecting a layout restores its explicitly saved camera view');
+  await evaluate(`document.querySelector('#layout-tabs button:first-of-type').dispatchEvent(
+    new MouseEvent('contextmenu', { bubbles:true, cancelable:true, button:2 }))`);
+  assert.equal(await evaluate(`document.querySelector('#layout-dialog-title').textContent`), 'Rename layout',
+    'Short right-click continues to open layout rename');
+  await click('#layout-cancel');
+  await waitFor(`document.querySelector('#layout-tabs button:first-of-type').getAttribute('aria-selected') === 'true'`);
   await ctrlClick(...await center(title), 'right', 2);
   const cards = await evaluate('Array.from(document.querySelectorAll(".widget"), card => card.getBoundingClientRect().toJSON())');
   assert.ok(cards.length > 1);
@@ -270,14 +371,13 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   twivSize = await evaluate(`(() => { const card=document.querySelector('${twiv}'); return {width:parseFloat(card.style.width),height:parseFloat(card.style.height)}; })()`);
   assert.ok(twivSize.width >= 640 && twivSize.height >= 304);
 
-  await click('#canvas-reset');
+  await resetZoom();
   const notes = '[data-widget-type="notes"]';
   await evaluate(`(() => {
     const input = document.querySelector('${notes} textarea');
     input.value = 'Keep this after closing';
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  const stored = () => evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1'))`);
   const backgroundBefore = (await stored()).background.opacity;
   const noteOpacityBefore = (await stored()).layouts.find(entry => entry.id === 'default').widgets
     .find(widget => widget.type === 'notes').opacity;
@@ -351,11 +451,34 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
     await waitFor(`(() => { const ws=document.querySelector('#workspace').getBoundingClientRect(); return [...document.querySelectorAll('.layout-region')].every(r => { const b=r.getBoundingClientRect(); return b.left >= ws.left && b.top >= ws.top && b.right <= ws.right && b.bottom <= ws.bottom; }); })()`);
   };
   await fitAll();
+  await click('#layout-add');
+  await evaluate('document.querySelector("#layout-name").value = "Third QA"');
+  await click('#layout-submit');
+  await waitFor('document.querySelectorAll(".layout-region").length === 3');
+  assert.equal(await evaluate(`(() => {
+    const regions=[...document.querySelectorAll('.layout-region')].map(r=>r.getBoundingClientRect());
+    return regions.every((a,i)=>regions.slice(i+1).every(b=>a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top));
+  })()`), true, 'Newly created layout footprints occupy available non-overlapping space');
+  await click('#layout-remove');
+  await click('#layout-submit');
+  await waitFor('document.querySelectorAll(".layout-region").length === 2');
+  await fitAll();
   const mainRegion = '.layout-region[data-layout-id="default"]';
   const mainBefore = await evaluate(`document.querySelector('${mainRegion}').style.left`);
-  const [regionX, regionY] = await center(mainRegion + ' .layout-region-header');
+  const carriedId = await evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1')).layouts
+    .find(entry => entry.id === 'default').widgets[0].id`);
+  const carriedBefore = await evaluate(`parseFloat(document.querySelector('.widget[data-widget-id="${carriedId}"]').style.left)`);
+  const regionScale = (await evaluate(cameraView)).scale;
+  assert.ok(await evaluate(`(() => {
+    const header=document.querySelector('.layout-region-header[data-layout-id="default"]');
+    const scale=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#canvas-scene')).transform).a;
+    return getComputedStyle(header).zIndex === '10000' && Math.abs(new DOMMatrixReadOnly(getComputedStyle(header).transform).a - 1/scale) < .01;
+  })()`), 'Footprint header stays above cards and retains its screen-space size at overview zoom');
+  const [regionX, regionY] = await center('.layout-region-header[data-layout-id="default"]');
   await drag(regionX, regionY, regionX + 35, regionY + 15);
   await waitFor(`document.querySelector('${mainRegion}').style.left !== ${JSON.stringify(mainBefore)}`);
+  const carriedAfter = await evaluate(`parseFloat(document.querySelector('.widget[data-widget-id="${carriedId}"]').style.left)`);
+  near(carriedAfter - carriedBefore, 35 / regionScale, 'Moving a layout footprint carries its widget in world space');
   await fitAll();
   await click('#layout-tabs button:last-of-type');
   await click('#widget-add');
@@ -368,6 +491,24 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   await click('#layout-tabs button:last-of-type');
   await waitFor(`document.querySelector('#layout-tabs button:last-of-type').getAttribute('aria-selected') === 'true'`);
   const qaRegionView = await evaluate(cameraView);
+  const inactiveWidgetId = await evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1')).layouts
+    .find(entry => entry.id === 'default').widgets[0].id`);
+  assert.equal(await evaluate(`document.querySelector('.widget[data-widget-id="${inactiveWidgetId}"]')`), null,
+    'A focused layout initially keeps other layouts out of the rendered card set');
+  const autoOverviewAnchor = await center(stopwatch + ' .widget-titlebar');
+  await key('rawKeyDown', 'AltLeft');
+  await wheelAt(autoOverviewAnchor[0], autoOverviewAnchor[1], 180, 1);
+  await key('keyUp', 'AltLeft');
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'overview'`);
+  assert.equal(await evaluate(`(() => { const card=document.querySelector('.widget[data-widget-id="${inactiveWidgetId}"]');
+    return Boolean(card && !card.hidden && !card.inert); })()`), true,
+    'Manual zooming out to reveal another footprint renders its widgets without Ctrl-right-click');
+  await key('rawKeyDown', 'AltLeft');
+  await wheelAt(autoOverviewAnchor[0], autoOverviewAnchor[1], -600, 1);
+  await key('keyUp', 'AltLeft');
+  await waitFor(`document.querySelector('#canvas-scene').dataset.focus === 'layout'`);
+  assert.equal(await evaluate(`document.querySelector('.widget[data-widget-id="${inactiveWidgetId}"]')`), null,
+    'Zooming back into the active footprint returns to the focused layout card set');
   const panStart = await center(stopwatch);
   await sendMouse('mousePressed', panStart[0], panStart[1], 'middle', 4);
   await sendMouse('mouseMoved', panStart[0] - 41, panStart[1] + 27, 'none', 4);
@@ -411,12 +552,17 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   await click('#layout-tabs button:last-of-type');
   await waitFor(`document.querySelector('#layout-tabs button:last-of-type').getAttribute('aria-selected') === 'true'`);
   await fitAll();
+  assert.equal(await evaluate(`document.querySelector('.widget[data-widget-id="${stopwatchId}"]').dataset.layoutId`),
+    await evaluate(`document.querySelector('#layout-tabs button:last-of-type').getAttribute('aria-selected') === 'true'
+      ? JSON.parse(localStorage.getItem('glass-overlay.v1')).active : ''`),
+    'Overview exposes the stopwatch as a full card owned by its source layout');
   const [stopwatchX, stopwatchY] = await center(stopwatch + ' .widget-titlebar .title');
   const [mainX, mainY] = await center(mainRegion);
   await drag(stopwatchX, stopwatchY, mainX, mainY);
-  await waitFor(`document.querySelector('${mainRegion} .layout-widget-preview[data-widget-id="${stopwatchId}"]')`);
-  await waitFor(`!document.querySelector('.widget[data-widget-id="${stopwatchId}"]')`);
-  assert.equal(await evaluate(`Boolean(document.querySelector('.widget[data-widget-id="${stopwatchId}"]'))`), false);
+  await waitFor(`document.querySelector('.widget[data-widget-id="${stopwatchId}"]')?.dataset.layoutId === 'default'`);
+  assert.equal(await evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1')).layouts
+    .find(entry => entry.id === 'default').widgets.some(widget => widget.id === '${stopwatchId}')`), true,
+    'Dragging a full widget card into a footprint transfers its owning widget data');
   await click('#layout-tabs button:first-of-type');
   await waitFor(`document.querySelector('.widget[data-widget-id="${stopwatchId}"]')`);
   await waitFor(`!document.querySelector('.widget[data-widget-id="${stopwatchId}"]').classList.contains('entering')`);
@@ -431,6 +577,32 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
     'Selecting a moved layout centers visible cards horizontally');
   assert.ok(Math.abs((fittedLayout.bounds.top + fittedLayout.bounds.bottom) / 2 - fittedLayout.workspace.centerY) < 3,
     'Selecting a moved layout centers visible cards vertically');
+  await fitAll();
+  const overlapMove = await evaluate(`(() => {
+    const active = document.querySelector('.layout-region.active').getBoundingClientRect();
+    const other = document.querySelector('.layout-region:not(.active)');
+    const bounds = other.getBoundingClientRect();
+    const header = [...document.querySelectorAll('.layout-region-header')]
+      .find(item => item.dataset.layoutId === other.dataset.layoutId).getBoundingClientRect();
+    return { x:header.left+header.width/2, y:header.top+header.height/2,
+      dx:active.left-bounds.left, dy:active.top-bounds.top };
+  })()`);
+  await drag(overlapMove.x, overlapMove.y, overlapMove.x + overlapMove.dx, overlapMove.y + overlapMove.dy);
+  const overlapOwner = await evaluate(`(() => {
+    const regions = [...document.querySelectorAll('.layout-region')].map(region => region.getBoundingClientRect());
+    const left = Math.max(...regions.map(bounds => bounds.left));
+    const right = Math.min(...regions.map(bounds => bounds.right));
+    const top = Math.max(...regions.map(bounds => bounds.top));
+    const bottom = Math.min(...regions.map(bounds => bounds.bottom));
+    const workspace = document.querySelector('#workspace').getBoundingClientRect();
+    const matrix = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('#canvas-scene')).transform);
+    const screenX = (left + right) / 2, screenY = (top + bottom) / 2;
+    const world = { x:(screenX-workspace.left-matrix.m41)/matrix.a, y:(screenY-workspace.top-matrix.m42)/matrix.a };
+    return { active:JSON.parse(localStorage.getItem('glass-overlay.v1')).active,
+      hit:layoutAtWorldPoint(world)?.id };
+  })()`);
+  assert.ok(overlapOwner.hit, 'Layout footprints can overlap on the shared canvas');
+  assert.equal(overlapOwner.hit, overlapOwner.active, 'The active footprint wins overlapping membership/drop resolution');
   await click('#layout-tabs button:last-of-type');
   await waitFor(`document.querySelector('.widget[data-widget-type="lifx-room"]') === null`);
   const room = '[data-widget-type="lifx-room"]';
@@ -482,6 +654,18 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   assert.equal(await evaluate(`${roomControl('Room view height')}.value`), '252');
   await click('#layout-tabs button:last-of-type');
   assert.equal(await evaluate(`qaRoomView === document.querySelector('${room} .lifx-room')`), true);
+  await click(`${room} [data-widget-action="pop-out"]`);
+  await waitFor(`qaPopups.length === 1 && qaPopups[0].document.querySelector('${room} .widget-content .lifx-room')`);
+  await evaluate(`qaPopups[0].document.querySelector('${room} .widget-content').firstElementChild.remove()`);
+  await click('#layout-tabs button:last-of-type');
+  await waitFor(`qaPopups[0].document.querySelector('${room} .widget-content .lifx-room')`);
+  assert.equal(await evaluate(`qaPopups[0].document.body.contains(qaPopups[0].document.querySelector('${room} .widget-content .lifx-room'))`), true,
+    'Room Studio content detached from an open popout is remounted into its live host');
+  await evaluate('qaPopups[0].close()');
+  await click('#layout-tabs button:last-of-type');
+  await waitFor(`document.querySelector('${room} .widget-content .lifx-room')`);
+  assert.equal(await evaluate(`document.querySelector('${room} .widget-content .lifx-room') === qaRoomView`), true,
+    'Closing the popout restores the singleton Room Studio view to the canvas');
   await click(room + ' [data-widget-action="close"]');
   await waitFor(`!document.querySelector('${room}')`);
   assert.equal(await evaluate('qaRoomSession.mode'), 'screen');
@@ -528,9 +712,23 @@ await withBrowser(root, fixture, async ({ command, evaluate, waitFor, mouse, cli
   await waitFor('document.querySelector("#layout-tabs button")?.textContent === "Legacy"');
   assert.equal(await evaluate('document.querySelectorAll(".layout-region").length'), 2);
   assert.equal(await evaluate('document.querySelector("[data-widget-id=legacy-clock]").style.left'), '48px');
+  assert.equal(await evaluate(`document.querySelector('.layout-region.active')?.dataset.layoutId`), 'legacy');
+  assert.ok((await evaluate(cameraView)).scale <= 1,
+    'Legacy unmarked layout cameras are discarded in favor of fitting the current layout');
+  fittedLayout = await evaluate(layoutFrame);
+  near((fittedLayout.bounds.left + fittedLayout.bounds.right) / 2, fittedLayout.workspace.centerX,
+    'Legacy layout view migration centers the active widgets on first load');
+  await click('#layout-tabs button:last-of-type');
+  await waitFor(`document.querySelector('#layout-tabs button:last-of-type').getAttribute('aria-selected') === 'true'`);
+  fittedLayout = await evaluate(layoutFrame);
+  near((fittedLayout.bounds.left + fittedLayout.bounds.right) / 2, fittedLayout.workspace.centerX,
+    'A single layout click fits a legacy layout with an ambiguous saved camera');
+  near((fittedLayout.bounds.top + fittedLayout.bounds.bottom) / 2, fittedLayout.workspace.centerY,
+    'A single layout click centers legacy layout vertically');
   await addRoom();
   assert.equal(await evaluate(`${roomControl('Floor plan zoom')}.value`), '250');
-  assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1')).canvasView`), { x: -120, y: 40, scale: 1.2 });
+  assert.notDeepEqual(await evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1')).canvasView`), { x: -120, y: 40, scale: 1.2 },
+    'Ambiguous legacy view must not be reused as the initial canvas camera');
   const migratedRegions = await evaluate(`JSON.parse(localStorage.getItem('glass-overlay.v1')).layouts.map(entry=>entry.region)`);
   assert.ok(migratedRegions.every(region => Number.isFinite(region?.x) && Number.isFinite(region?.y) &&
     Number.isFinite(region?.bounds?.left) && region.bounds.right > region.bounds.left));

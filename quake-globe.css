@@ -51,6 +51,29 @@
   color: var(--muted);
   font-size: 11px;
 }
+.quake-globe-detail {
+  position: absolute;
+  right: 7px;
+  bottom: 20px;
+  display: grid;
+  gap: 3px;
+  max-width: min(260px, 75%);
+  padding: 7px 28px 7px 9px;
+  border: 1px solid #4bbb82;
+  border-radius: 5px;
+  background: #07140fee;
+  color: #d9fce7;
+  font-size: 11px;
+}
+.quake-globe-detail[hidden] { display: none; }
+.quake-globe-detail button { position: absolute; top: 3px; right: 3px; padding: 0 5px; }
+.world-monitor { display: grid; gap: 6px; container-type: inline-size; }
+.world-monitor .quake-globe-canvas { height: clamp(230px, 64cqw, 440px); }
+.world-monitor > .feed-toolbar { flex-wrap: wrap; }
+.world-monitor-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.world-monitor-key { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+.world-monitor-key i { width: 8px; height: 8px; border-radius: 50%; background: var(--world-key); box-shadow: 0 0 6px var(--world-key); }
+.world-monitor button[aria-pressed="false"] { opacity: .55; }
 .feed-widget:has(.quake-globe) { container-type: inline-size; }
 .widget-content > .quake-feed { position: relative; }
 .widget-content > .quake-feed:has(.quake-globe) > .feed-data:not([hidden]) {

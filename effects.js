@@ -15,6 +15,30 @@ window.AfterglowEffects = (() => {
     desert: ['sand', 'dune', 'rockfall'],
     holiday: ['snow', 'stars', 'garland'],
     spectrum: ['aurora', 'prism', 'stars'],
+    'sleep-token': ['mist', 'embers', 'bats'],
+    'rise-against': ['fire', 'rockfall', 'prism'],
+    slipknot: ['rockfall', 'fire', 'gears', 'glitch'],
+    'poison-the-well': ['rockfall', 'fire', 'mist'],
+    'alice-in-chains': ['branches', 'mist', 'embers'],
+    'nothing-more': ['gears', 'spotlights', 'fire'],
+    cky: ['rockfall', 'sand', 'prism'],
+    metallica: ['fire', 'gears', 'embers'],
+    'iron-maiden': ['embers', 'bats', 'rockfall'],
+    korn: ['glitch', 'mist', 'branches'],
+    deftones: ['mist', 'prism', 'wind'],
+    tool: ['prism', 'gears', 'aurora'],
+    gojira: ['waterfall', 'rockfall', 'wind'],
+    mastodon: ['rockfall', 'embers', 'branches'],
+    'foo-fighters': ['spotlights', 'prism', 'wind'],
+    muse: ['spotlights', 'aurora', 'gears'],
+    radiohead: ['rain', 'mist', 'prism'],
+    nirvana: ['rain', 'branches', 'glitch'],
+    soundgarden: ['rain', 'embers', 'branches'],
+    'pearl-jam': ['wind', 'rain', 'spotlights'],
+    'avatar-fire': ['fire', 'embers', 'rockfall'],
+    'avatar-water': ['waterfall', 'bubbles', 'current'],
+    'avatar-earth': ['rockfall', 'grass', 'wind'],
+    'avatar-air': ['wind', 'clouds', 'aurora'],
   };
   let layer;
   let seismic;
@@ -179,6 +203,7 @@ window.AfterglowEffects = (() => {
       context.workspace.prepend(layer);
     }
     layer.dataset.intensity = context.intensity || 'full';
+    layer.dataset.theme = theme;
     const bounds = context.workspace.getBoundingClientRect();
     const target = context.frame || (Number.isFinite(context.x) && Number.isFinite(context.y)
       ? document.elementFromPoint(context.x, context.y)?.closest('.widget')?.getBoundingClientRect()
@@ -236,6 +261,29 @@ window.AfterglowEffects = (() => {
       for(let i=0;i<4;i++){
         const dx=(i-1.5)*span*.48;
         emit('scene-'+scene,[frame(dx,dy,.8,0,-9),frame(dx,dy,1,.9,12*side),frame(dx,dy,1,.8,-5*side),frame(dx,dy,1,0,4)],1500,i*65);
+      }
+    } else if (scene === 'fire') {
+      for (let i=0;i<7;i++) {
+        const dx=(i-3)*span*.19+rand(-12,12), dy=high+24+rand(0,18);
+        emit('scene-fire',[frame(dx,dy,.35,0,-8),frame(dx+side*rand(8,24),dy*.25,1,.96,rand(-24,24)),
+          frame(dx+side*rand(18,54),-high*.78,.72,0,rand(-36,36))],rand(780,1240),i*42);
+      }
+    } else if (scene === 'waterfall') {
+      for (let i=0;i<5;i++) {
+        const dx=(i-2)*span*.36+rand(-8,8), dy=-high-34-rand(0,26);
+        emit('scene-waterfall',[frame(dx,dy,.65,0),frame(dx+rand(-7,7),-high*.28,1,.88),
+          frame(dx+rand(-12,12),high+42,1.1,0)],rand(880,1320),i*72);
+      }
+    } else if (scene === 'wind') {
+      for (let i=0;i<5;i++) {
+        const dy=(i-2)*Math.max(13,high*.34), dx=-side*(span+35);
+        emit('scene-wind',[frame(dx,dy,.65,0,side*8),frame(dx*.25,dy-8,1,.82,side*3),
+          frame(-dx,dy+rand(-9,9),1.25,0,-side*8)],rand(900,1450),i*64);
+      }
+    } else if (scene === 'rain') {
+      for (let i=0;i<9;i++) {
+        const dx=rand(-span,span), dy=-high-rand(15,55);
+        emit('scene-rain',[frame(dx,dy,.6,0,12),frame(dx-10,0,1,.8,12),frame(dx-24,high+35,1,0,12)],rand(800,1250),i*35);
       }
     } else if (scene === 'spotlights' || scene === 'mirrorball') {
       for(let i=0;i<3;i++){
